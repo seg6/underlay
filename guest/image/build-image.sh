@@ -108,6 +108,10 @@ resolv=$(readlink /mnt/etc/resolv.conf || true)
 rm -f /mnt/etc/resolv.conf
 cp /etc/resolv.conf /mnt/etc/resolv.conf
 chr() { chroot /mnt /usr/bin/env -i PATH=/usr/bin:/usr/sbin HOME=/root LANG=C.UTF-8 "$@"; }
+# The stock list enables only the redirector, so one stalled download
+# fails the whole transaction. With the direct mirrors on after it,
+# pacman retries the file on the next server.
+sed -i 's/^# Server = /Server = /' /mnt/etc/pacman.d/mirrorlist
 
 log "updating"
 chr pacman-key --init >/dev/null
