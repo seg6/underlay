@@ -152,6 +152,18 @@ final class Tiles {
         return out.makeImage()
     }
 
+    /// Where the scanout is drawn in `bounds`, or `bounds` before the first
+    /// surfaces arrive.
+    func rect(in bounds: CGRect) -> CGRect {
+        lock.lock()
+        let s = size
+        lock.unlock()
+        guard s.width > 0, s.height > 0 else { return bounds }
+        let k = min(bounds.width / s.width, bounds.height / s.height)
+        let w = s.width * k, h = s.height * k
+        return CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
+    }
+
     /// The view's size changed.
     func relayout() { locked { fit() } }
 
