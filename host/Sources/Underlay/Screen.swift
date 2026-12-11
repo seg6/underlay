@@ -106,7 +106,7 @@ final class ScreenView: NSView {
             if NSCursor.current != blank { blank.set() }
             capture.moved(e, scale: Double(window?.backingScaleFactor ?? 2))
         } else {
-            input.move(to: convert(e.locationInWindow, from: nil), in: bounds)
+            input.move(to: convert(e.locationInWindow, from: nil), in: tiles.rect(in: bounds))
         }
     }
 
@@ -173,12 +173,27 @@ final class ScreenWindow: NSWindow, NSWindowDelegate {
             level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
             collectionBehavior = [.fullScreenNone, .ignoresCycle, .stationary]
             hasShadow = false
-            cover(screen)
         }
+        cover(screen)
     }
 
     func cover(_ screen: NSScreen) {
-        setFrame(screen.frame, display: true)
+        guard styleMask.contains(.titled) else {
+            setFrame(screen.frame, display: true)
+            return
+        }
+        let aspect = screen.frame.size
+        guard aspect.width > 0, aspect.height > 0 else { return }
+        contentAspectRatio = aspect
+        let visible = screen.visibleFrame
+        let avail = contentRect(forFrameRect: visible).size
+        guard avail.width > 0, avail.height > 0 else { return }
+        let k = min(avail.width / aspect.width, avail.height / aspect.height)
+        let content = NSSize(width: floor(aspect.width * k), height: floor(aspect.height * k))
+        let size = frameRect(forContentRect: NSRect(origin: .zero, size: content)).size
+        let origin = NSPoint(x: visible.minX + floor((visible.width - size.width) / 2),
+                             y: visible.minY + floor((visible.height - size.height) / 2))
+        setFrame(NSRect(origin: origin, size: size), display: true)
     }
 
     override var canBecomeKey: Bool { true }
