@@ -181,11 +181,11 @@ footer a:hover { color: var(--ink); }
 <main>
   <section class="row a">
     <div class="panel pad app">
-      <p class="two lede">One app. No setup. <span>Drag Underlay to Applications and open it. It downloads Arch Linux, installs it, and boots into your desktop.</span></p>
+      <p class="two lede">Underlay is an app that runs Arch Linux on your Mac. <span>Drag it to Applications and open it. The first time, it downloads Arch and installs it for you. After that, Linux starts in under a second.</span></p>
       <ol>
-        <li><b>Open Underlay</b>Choose a username, a desktop, and which Mac folders to share.</li>
-        <li><b>It installs Linux</b>Underlay downloads Arch Linux and sets it up. A few minutes, one time.</li>
-        <li><b>You're in</b>After that, Linux starts in under a second. ⌃⌥⌘H switches back to macOS.</li>
+        <li><b>Open it</b>Pick a username, a desktop and the Mac folders you want in Linux.</li>
+        <li><b>Wait a few minutes</b>It downloads Arch Linux ARM from Arch's servers and installs it. This happens once.</li>
+        <li><b>Use Linux</b>You land in your desktop. ⌃⌥⌘H takes you back to macOS, and Linux keeps running.</li>
       </ol>
     </div>
     <div class="panel pad never">
@@ -194,19 +194,19 @@ footer a:hover { color: var(--ink); }
       <s>an ISO, a partitioner, a bootloader</s>
       <s>a guest-tools installer</s>
       <s>a config file</s>
-      <p class="quiet">What a Linux virtual machine normally asks of you. Underlay asks for none of it.</p>
+      <p class="quiet">What setting up a Linux VM on a Mac usually involves. Underlay does all of it for you.</p>
     </div>
   </section>
 
   <section class="row c">
     <div class="panel shot"><img src="media/first-run.png" alt="Underlay's first-run window" loading="lazy"></div>
     <div class="panel pad">
-      <p class="two">Not a window with Linux in it. <span>Linux gets the whole screen, the keyboard and the trackpad, and runs on the Mac's GPU.</span></p>
+      <p class="two">Linux takes over the whole Mac. <span>It gets the full screen, every key and the trackpad, and it draws with the Mac's GPU. It feels like the laptop booted into Linux.</span></p>
       <div class="facts">
-        <div><b>Full screen</b>Native resolution, edge to edge. No window frame, no scaling.</div>
-        <div><b>Every key</b>⌘Tab, ⌘Space and the media keys all go to Linux.</div>
-        <div><b>A real trackpad</b>Scrolling, taps and gestures are handled by Linux, so they feel native.</div>
-        <div><b>GPU acceleration</b>Vulkan 1.4 and OpenGL 4.6 on the Mac's GPU, for desktops, browsers and games.</div>
+        <div><b>Full screen</b>Linux runs at the display's native resolution and covers all of it.</div>
+        <div><b>Every key</b>⌘Tab, ⌘Space and the media keys go to Linux, so your own shortcuts work.</div>
+        <div><b>The trackpad</b>Linux reads your fingers directly, so scrolling, taps and gestures behave the way your desktop is set up.</div>
+        <div><b>GPU acceleration</b>Vulkan 1.4 and OpenGL 4.6 run on the Mac's GPU. Desktops, browsers and games all use it.</div>
       </div>
     </div>
   </section>
@@ -214,16 +214,16 @@ footer a:hover { color: var(--ink); }
   <section class="row">
     <div class="panel pad">
       <div class="head">
-        <p class="two">Measured, not promised. <span>Benchmarked on an M4 Pro MacBook Pro.</span></p>
+        <p class="two">How fast it is. <span>All of these were measured on an M4 Pro MacBook Pro.</span></p>
         <a class="pill" href="https://github.com/seg6/underlay/blob/main/docs/benchmarking.md">How it is measured</a>
       </div>
       <dl class="nums">
-        <div><dt>0.75<i>s</i></dt><dd><b>Cold boot.</b> From clicking the app to a Linux login screen.</dd></div>
-        <div><dt>120<i>fps</i></dt><dd><b>Every frame, on time.</b> Linux animates at the display's full 120 Hz without skipping one.</dd></div>
-        <div><dt>&lt;1<i>ms</i></dt><dd><b>Input lag added.</b> A touch on the trackpad reaches Linux in under a millisecond.</dd></div>
-        <div><dt>2<i>%</i></dt><dd><b>Idle CPU.</b> A Linux desktop sitting open costs 2% of one core.</dd></div>
-        <div><dt>78<i>×</i></dt><dd><b>Faster shared folders.</b> <code>git status</code> on a project in a Mac folder takes 1 ms from Linux, down from 78.</dd></div>
-        <div><dt>32</dt><dd><b>Patches.</b> Fixes and speed-ups to the Linux kernel, the GPU driver and the virtual machine library. <a href="https://github.com/seg6/underlay/blob/main/docs/patches.md">Read them</a>.</dd></div>
+        <div><dt>0.75<i>s</i></dt><dd><b>Cold boot.</b> From opening the app to the Linux login screen.</dd></div>
+        <div><dt>120<i>fps</i></dt><dd><b>Full refresh rate.</b> Animations run at the display's 120 Hz with no skipped frames.</dd></div>
+        <div><dt>&lt;1<i>ms</i></dt><dd><b>Added input lag.</b> A trackpad touch reaches Linux in under a millisecond.</dd></div>
+        <div><dt>2<i>%</i></dt><dd><b>Idle CPU.</b> An open Linux desktop doing nothing uses 2% of one core.</dd></div>
+        <div><dt>78<i>×</i></dt><dd><b>Faster shared folders.</b> <code>git status</code> on a project in a Mac folder takes 1 ms from Linux. It used to take 78.</dd></div>
+        <div><dt>32</dt><dd><b>Patches.</b> Fixes and speed-ups to the Linux kernel, the GPU driver and the VM library. They are <a href="https://github.com/seg6/underlay/blob/main/docs/patches.md">all written up</a>.</dd></div>
       </dl>
     </div>
   </section>
@@ -231,38 +231,38 @@ footer a:hover { color: var(--ink); }
   <section class="row three">
     <div class="panel pad why">
       <span class="mono">01 Smooth motion</span>
-      <h3>Frames arrive exactly on time.</h3>
-      <p>Most virtual machines draw on their own clock, so frames show up late or get skipped. Underlay syncs Linux to the Mac's display. Each frame is shown once, on schedule.</p>
+      <h3>Linux draws in step with the Mac's display.</h3>
+      <p>Most VMs draw on their own clock, so frames show up late or get dropped. Underlay ties Linux to the Mac's display refresh, and each frame is shown once, when it's due.</p>
       <a class="mono" href="https://github.com/seg6/underlay/blob/main/docs/design.md#frame-pacing-is-driven-by-the-macs-display">How frames are paced →</a>
     </div>
     <div class="panel pad why">
       <span class="mono">02 Low overhead</span>
-      <h3>Nothing is redrawn without reason.</h3>
-      <p>When only a cursor blinks, only those pixels are updated. A still screen costs the GPU almost nothing.</p>
+      <h3>Only what changed gets redrawn.</h3>
+      <p>If the only thing moving is a blinking cursor, only those pixels are updated. A still screen costs the GPU close to nothing.</p>
       <a class="mono" href="https://github.com/seg6/underlay/blob/main/docs/design.md#frames-reach-the-app-as-iosurfaces">How frames reach the screen →</a>
     </div>
     <div class="panel pad why">
       <span class="mono">03 No hiccups</span>
-      <h3>Stutter is fixed ahead of time.</h3>
-      <p>A GPU pauses the first time it meets a new visual effect. Underlay records each one and prepares them all at startup, so apps you have used before run without pauses.</p>
+      <h3>Shaders are compiled before you need them.</h3>
+      <p>A GPU stalls the first time it sees a new effect. Underlay remembers every one it has seen and prepares them at startup, so apps you've used before don't stutter.</p>
       <a class="mono" href="https://github.com/seg6/underlay/blob/main/docs/patches.md#shader-compilation">The GPU driver changes →</a>
     </div>
   </section>
 
   <section class="row" id="how">
     <div class="panel pad">
-      <p class="two">Two systems, one machine. <span>Linux gets the screen, the keyboard and the trackpad. macOS and your Mac apps stay one shortcut away.</span></p>
+      <p class="two">macOS is still right there. <span>Linux has the screen, but your Mac folders, clipboard and apps are a shortcut or a command away.</span></p>
       <ul class="list">
-        <li><code>/mnt/mac</code><span>Your Mac folders, available in Linux. Fast enough for builds and git.</span></li>
-        <li><code>localhost</code><span>Run a web server in Linux and open it in a browser on the Mac.</span></li>
-        <li><code>⌘C ⌘V</code><span>Copy in one system, paste in the other.</span></li>
-        <li><code>underlay make</code><span>Run Linux commands from the Mac's Terminal.</span></li>
+        <li><code>/mnt/mac</code><span>Your Mac folders inside Linux, fast enough for builds and git.</span></li>
+        <li><code>localhost</code><span>A web server in Linux opens in a browser on the Mac.</span></li>
+        <li><code>⌘C ⌘V</code><span>Copy in one system and paste in the other.</span></li>
+        <li><code>underlay make</code><span>Run a Linux command from the Mac's Terminal.</span></li>
         <li><code>mac-open</code><span>Open links, files and Mac apps from the Linux shell.</span></li>
-        <li><code>sudo</code><span>Use Touch ID instead of typing your password.</span></li>
-        <li><code>Encryption</code><span>Encrypt the Linux disk and unlock it with Touch ID.</span></li>
-        <li><code>Media keys</code><span>Control Spotify and Music on the Mac from Linux.</span></li>
-        <li><code>pacman -Syu</code><span>Standard Arch Linux. Install and update packages as usual.</span></li>
-        <li><code>⌃⌥⌘H</code><span>Switch between Linux and macOS instantly. Linux keeps running.</span></li>
+        <li><code>sudo</code><span>Touch ID works for sudo.</span></li>
+        <li><code>Encryption</code><span>The Linux disk can be encrypted and unlocked with Touch ID.</span></li>
+        <li><code>Media keys</code><span>Play, pause and skip control Spotify and Music on the Mac.</span></li>
+        <li><code>pacman -Syu</code><span>It's standard Arch. Install and update packages the usual way.</span></li>
+        <li><code>⌃⌥⌘H</code><span>Jump back to macOS. Linux keeps running.</span></li>
       </ul>
     </div>
   </section>
@@ -271,10 +271,10 @@ footer a:hover { color: var(--ink); }
     <div class="panel pad inside">
       <svg viewBox="0 0 520 487" aria-hidden="true"><g class="l5"><polygon fill="#282824" points="50,359 260,464 260,477 50,372"/><polygon fill="#353530" points="470,359 260,464 260,477 470,372"/><polygon fill="#4a4a43" stroke="#898984" stroke-linejoin="round" points="260,254 470,359 260,464 50,359"/></g><g class="l4"><polygon fill="#3e2f75" points="50,299 260,404 260,417 50,312"/><polygon fill="#523e9a" points="470,299 260,404 260,417 470,312"/><polygon fill="#7257d6" stroke="#a391e4" stroke-linejoin="round" points="260,194 470,299 260,404 50,299"/></g><g class="l3"><polygon fill="#20427f" points="50,239 260,344 260,357 50,252"/><polygon fill="#2a56a6" points="470,239 260,344 260,357 470,252"/><polygon fill="#3b78e7" stroke="#7fa7ef" stroke-linejoin="round" points="260,134 470,239 260,344 50,239"/></g><g class="l2"><polygon fill="#356c87" points="50,179 260,284 260,297 50,192"/><polygon fill="#468eb1" points="470,179 260,284 260,297 470,192"/><polygon fill="#62c6f6" stroke="#98d9f9" stroke-linejoin="round" points="260,74 470,179 260,284 50,179"/></g><g class="l1"><polygon fill="#878683" points="50,119 260,224 260,237 50,132"/><polygon fill="#b1b0ac" points="470,119 260,224 260,237 470,132"/><polygon fill="#f6f5ef" stroke="#f9f8f4" stroke-linejoin="round" points="260,14 470,119 260,224 50,119"/></g></svg>
       <div>
-        <p class="two">What is inside the app. <span>Five layers. You install one.</span></p>
+        <p class="two">What's inside. <span>Everything involved, from your desktop down to macOS.</span></p>
         <ul class="parts">
-          <li style="--c:#f6f5ef"><b>Your desktop</b><span class="mono">yours</span><span>Hyprland, Plasma, GNOME or anything else, configured your way.</span></li>
-          <li style="--c:#62c6f6"><b>Arch Linux ARM</b><span class="mono">unmodified packages</span><span>The official distribution, straight from its own servers.</span></li>
+          <li style="--c:#f6f5ef"><b>Your desktop</b><span class="mono">yours</span><span>Hyprland, Plasma, GNOME or whatever you set up.</span></li>
+          <li style="--c:#62c6f6"><b>Arch Linux ARM</b><span class="mono">unmodified packages</span><span>The official packages, from Arch's own servers.</span></li>
           <li style="--c:#3b78e7"><b>underlayd</b><span class="mono">Rust, libkrun, virtio</span><span>The virtual machine: GPU, disk, network, sound and input.</span></li>
           <li style="--c:#7257d6"><b>The app</b><span class="mono">Swift, Metal</span><span>Puts Linux on the display and sends it your keys and touches.</span></li>
           <li style="--c:#4a4a43"><b>macOS</b><span class="mono">drivers, GPU, power</span><span>Runs underneath and manages the hardware.</span></li>
@@ -286,7 +286,7 @@ footer a:hover { color: var(--ink); }
   <section class="row">
     <div class="panel pad get">
       <div>
-        <p class="two">Free and open source. <span>Yours to run, read and change.</span></p>
+        <p class="two">Underlay is free and open source. <span>It's GPL-3.0, and the code and docs are on GitHub.</span></p>
       </div>
       <div class="buttons">
         <a class="pill light" href="https://github.com/seg6/underlay/releases/latest/download/Underlay.dmg">Download Underlay</a>
