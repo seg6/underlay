@@ -152,6 +152,8 @@ struct Slot {
     texture: Texture,
     /// The frame the surface holds; 0 before its first.
     seq: u64,
+    /// A tightly packed stand-in for `surface`, used when its rows are padded: libkrun writes rows back to back.
+    scratch: Option<Box<[u8]>>,
 }
 
 /// A region of a scanout, as `[x0, x1) x [y0, y1)`.
@@ -387,7 +389,9 @@ impl Display {
                 .device
                 .newTextureWithDescriptor_iosurface_plane(&d, &surface, 0)
                 .ok_or(krun::DISPLAY_ERR_INTERNAL)?;
-            ring.push(Slot { surface, texture, seq: 0 });
+            let scratch = (surface.bytes_per_row() != width as usize * 4)
+                .then(|| vec![0u8; width as usize * 4 * height as usize].into_boxed_slice());
+            ring.push(Slot { surface, texture, seq: 0, scratch });
         }
         self.generation += 1;
         let generation = self.generation;
@@ -489,22 +493,17 @@ impl Display {
             s.dropped += 1;
             return Err(krun::DISPLAY_ERR_OUT_OF_BUFFERS);
         };
-        let surface = &s.ring[index].surface;
-        if surface.bytes_per_row() != s.width as usize * 4 {
-            // libkrun writes rows back to back.
-            log::error!(
-                "scanout {id}: surface rows are padded; 2D scanout unsupported at width {}",
-                s.width
-            );
-            return Err(krun::DISPLAY_ERR_INTERNAL);
+        let height = s.height;
+        s.writing = Some(index);
+        let slot = &mut s.ring[index];
+        if let Some(scratch) = &mut slot.scratch {
+            let len = scratch.len();
+            return Ok((scratch.as_mut_ptr(), len));
         }
+        let surface = &slot.surface;
         // SAFETY: locking a surface we own; no seed wanted.
         unsafe { surface.lock(IOSurfaceLockOptions::empty(), std::ptr::null_mut()) };
-        s.writing = Some(index);
-        Ok((
-            surface.base_address().as_ptr().cast(),
-            surface.bytes_per_row() * s.height as usize,
-        ))
+        Ok((surface.base_address().as_ptr().cast(), surface.bytes_per_row() * height as usize))
     }
 
     fn present_frame(&mut self, id: u32) -> Result<(), i32> {
@@ -514,21 +513,40 @@ impl Display {
         // 2D frames (the console) are XRGB with the X byte usually zero,
         // which the window would take as fully transparent. RGBA-ordered
         // ones also swap red and blue.
+        let fixup = |p: u32, rgba: bool| {
+            if rgba {
+                0xff00_0000 | (p & 0xff00) | (p >> 16 & 0xff) | (p & 0xff) << 16
+            } else {
+                p | 0xff00_0000
+            }
+        };
         let surface = &s.ring[index].surface;
-        let pixels = surface.bytes_per_row() / 4 * s.height as usize;
-        // SAFETY: the surface is locked since `alloc_frame` and holds
-        // `pixels` 4-byte pixels, rows back to back (checked there).
-        let px = unsafe { std::slice::from_raw_parts_mut(surface.base_address().as_ptr().cast::<u32>(), pixels) };
-        if s.rgba {
-            for p in px {
-                *p = 0xff00_0000 | (*p & 0xff00) | (*p >> 16 & 0xff) | (*p & 0xff) << 16;
+        if let Some(scratch) = &s.ring[index].scratch {
+            // SAFETY: locking a surface we own, not locked in `alloc_frame`.
+            unsafe { surface.lock(IOSurfaceLockOptions::empty(), std::ptr::null_mut()) };
+            let row = s.width as usize * 4;
+            let stride = surface.bytes_per_row();
+            // SAFETY: `surface` is locked above and `scratch` holds `height` rows of `row` bytes.
+            unsafe {
+                let base = surface.base_address().as_ptr();
+                for y in 0..s.height as usize {
+                    let src = scratch[y * row..(y + 1) * row].as_ptr().cast::<u32>();
+                    let dst = base.add(y * stride).cast::<u32>();
+                    for x in 0..s.width as usize {
+                        dst.add(x).write_unaligned(fixup(src.add(x).read_unaligned(), s.rgba));
+                    }
+                }
             }
         } else {
+            let pixels = surface.bytes_per_row() / 4 * s.height as usize;
+            // SAFETY: the surface is locked since `alloc_frame` and holds
+            // `pixels` 4-byte pixels, rows back to back (checked there).
+            let px = unsafe { std::slice::from_raw_parts_mut(surface.base_address().as_ptr().cast::<u32>(), pixels) };
             for p in px {
-                *p |= 0xff00_0000;
+                *p = fixup(*p, s.rgba);
             }
         }
-        // SAFETY: unlocking the lock taken in `alloc_frame`.
+        // SAFETY: unlocking the lock taken above.
         unsafe {
             s.ring[index]
                 .surface
