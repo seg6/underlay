@@ -150,7 +150,7 @@ fn serve_messages(
             Msg::Prefs(p) => follow.update(p),
             Msg::Account(a) => crate::account::received(&a),
             Msg::Bridge(b) => {
-                if !crate::touch::from_mac(&b) && !crate::unlock::from_mac(&b, desks) {
+                if !crate::touch::from_mac(&b) && !crate::unlock::from_mac(&b, desks) && !follow.from_mac(&b) {
                     desks.mac_said(b);
                 }
             }

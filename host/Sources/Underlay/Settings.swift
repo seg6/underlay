@@ -32,8 +32,17 @@ final class SettingsModel: ObservableObject {
     @Published var commandInstalled = Bundled.commandInstalled
     @Published var commandFailure: String?
     @Published var followTimeZone: Bool { didSet { d.set(followTimeZone, forKey: "followTimeZone"); onPrefs() } }
-    @Published var followScrolling: Bool { didSet { d.set(followScrolling, forKey: "followScrolling"); onPrefs() } }
+    @Published var naturalTrackpad: Bool { didSet { Config.naturalTrackpad = naturalTrackpad; onPrefs() } }
+    @Published var naturalMouse: Bool { didSet { Config.naturalMouse = naturalMouse; onPrefs() } }
     @Published var guestSleepsMac: Bool { didSet { d.set(guestSleepsMac, forKey: "guestSleepsMac") } }
+    @Published var macStylePointers: Bool {
+        didSet {
+            if macStylePointers != Config.macStylePointers {
+                Config.macStylePointers = macStylePointers
+                onPointers()
+            }
+        }
+    }
     @Published var hud: Bool { didSet { d.set(hud, forKey: "hud"); onHUD() } }
     @Published var startAtLogin: Bool { didSet { if startAtLogin != Config.startAtLogin { Config.startAtLogin = startAtLogin } } }
 
@@ -69,6 +78,7 @@ final class SettingsModel: ObservableObject {
 
     var onPrefs: () -> Void = {}
     var onHUD: () -> Void = {}
+    var onPointers: () -> Void = {}
     var onRestart: () -> Void = {}
     var onLogs: () -> Void = {}
     /// Shut the running machine down and open the app on this one.
@@ -89,8 +99,10 @@ final class SettingsModel: ObservableObject {
         forwardPorts = Config.forwardPorts
         openOnMac = Config.openOnMac
         followTimeZone = flag("followTimeZone", true)
-        followScrolling = flag("followScrolling", true)
+        naturalTrackpad = Config.naturalTrackpad
+        naturalMouse = Config.naturalMouse
         guestSleepsMac = SleepWatch.guestSleepsMac
+        macStylePointers = Config.macStylePointers
         hud = d.bool(forKey: "hud")
         startAtLogin = Config.startAtLogin
     }
@@ -514,9 +526,13 @@ private struct FollowsTab: View {
                     Text("Time zone")
                     Text("Linux's clock moves with the Mac's when you travel.")
                 }
-                Toggle(isOn: $model.followScrolling) {
-                    Text("Scroll direction")
-                    Text("Natural scrolling as set in System Settings.")
+                Toggle(isOn: $model.naturalTrackpad) {
+                    Text("Trackpad: natural scrolling")
+                    Text("Trackpad content follows your fingers.")
+                }
+                Toggle(isOn: $model.naturalMouse) {
+                    Text("Mouse: natural scrolling")
+                    Text("Wheel content follows the wheel. Off is standard scrolling.")
                 }
                 Toggle(isOn: $model.guestSleepsMac) {
                     Text("Sleep")
@@ -524,6 +540,17 @@ private struct FollowsTab: View {
                 }
             } footer: {
                 Text("Battery, displays and the trackpad's size always come from the Mac.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle(isOn: $model.macStylePointers) {
+                    Text("Behave like the Mac")
+                    Text("Acceleration and momentum scrolling come from macOS, and the pointer location syncs between host and guest. KDE Plasma only.")
+                }
+            } header: {
+                Text("Trackpad & Mice")
+            } footer: {
+                Text("When Behave like the Mac is OFF, raw input is passed to Linux.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

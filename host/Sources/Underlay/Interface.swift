@@ -161,8 +161,18 @@ extension App: NSMenuDelegate {
     func showSettings(tab: Int? = nil) {
         if settings == nil {
             let s = SettingsWindow()
-            s.model.onPrefs = { [weak self] in self?.prefs.resend() }
+            s.model.onPrefs = { [weak self] in
+                guard let self else { return }
+                self.capture.naturalTrackpad = Config.naturalTrackpad
+                self.capture.naturalMouse = Config.naturalMouse
+                self.prefs.resend()
+                Bridge.postScrollDirection()
+            }
             s.model.onHUD = { [weak self] in self?.windows.keys.forEach { self?.showHUD($0) } }
+            s.model.onPointers = { [weak self] in
+                self?.capture.macStyle = Config.macStylePointers
+                Bridge.post("pointer-flat", [Config.macStylePointers ? "on" : "off"])
+            }
             s.model.onRestart = { [weak self] in self?.restartGuest() }
             s.model.onLogs = { [weak self] in self?.showLogs() }
             s.model.onDisplays = { [weak self] in self?.syncScreens() }

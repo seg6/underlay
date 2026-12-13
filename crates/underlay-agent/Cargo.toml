@@ -12,6 +12,7 @@ publish.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 anyhow.workspace = true
 libc = "0.2"
+serde_json.workspace = true
 underlay-proto = { path = "../underlay-proto" }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 wayland-client = "0.31"

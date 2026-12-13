@@ -78,6 +78,21 @@ struct Options {
     }
 }
 
+struct GuestLayout {
+    var outputs: [Int: CGRect] = [:]
+
+    var bounds: CGRect {
+        outputs.values.dropFirst().reduce(outputs.values.first ?? .zero) { $0.union($1) }
+    }
+
+    func fraction(scanout: Int, fx: Double, fy: Double) -> (Double, Double)? {
+        guard let o = outputs[scanout] else { return nil }
+        let b = bounds
+        guard b.width > 0, b.height > 0 else { return nil }
+        return ((o.minX + fx * o.width - b.minX) / b.width, (o.minY + fy * o.height - b.minY) / b.height)
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate {
     let options: Options
     var windows: [Int: ScreenWindow] = [:]
@@ -102,7 +117,12 @@ final class App: NSObject, NSApplicationDelegate {
             TrackpadInput(size: size) { [weak self] in self?.sendInput(Proto.touchpad, $0) }
         }
         let mouse = MouseInput { [weak self] in self?.sendInput(Proto.mouse, $0) }
-        return PointerCapture(trackpad: trackpad, mouse: mouse)
+        let mouseMac = MouseInput { [weak self] in self?.sendInput(Proto.mouseMac, $0) }
+        let capture = PointerCapture(trackpad: trackpad, mouse: mouse, mouseMac: mouseMac)
+        capture.macStyle = Config.macStylePointers
+        capture.naturalTrackpad = Config.naturalTrackpad
+        capture.naturalMouse = Config.naturalMouse
+        return capture
     }()
     /// The trackpad's contacts with their sizes, for palm rejection in the
     /// guest; nil without MultitouchSupport (AppKit's touches are used).
@@ -122,6 +142,7 @@ final class App: NSObject, NSApplicationDelegate {
     var escapeTimer: Timer?
     /// The display on each scanout that has a window.
     var slotDisplay: [Int: String] = [:]
+    var pointerLayout: GuestLayout?
     /// A connected display is macOS's while others are Linux's.
     var mixed = false
     /// The app of macOS's that was last the active one.
@@ -556,9 +577,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard mixed, !options.windowed, !away, !NSApp.isHidden, !NSApp.isActive, !capture.on,
               vm?.isRunning == true else { return }
         NSLog("Underlay: the pointer comes over to Linux")
-        // The guest's cursor to where the Mac's came in, by the absolute
-        // pointer; the touchpad carries on from there.
-        w.view.input.move(to: point, in: w.view.tiles.rect(in: w.view.bounds))
+        placeGuestCursor(at: point, in: w)
         w.makeKey()
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -601,7 +620,16 @@ final class App: NSObject, NSApplicationDelegate {
         // else (a change of screens, the menu bar coming back) asks.
         guard !options.windowed, !away, !capture.on,
               let w = (NSApp.keyWindow as? ScreenWindow) ?? windows.values.first, let screen = w.screen else { return }
-        capture.begin(park: globalPoint(parkingPlace(on: screen)))
+        var park = globalPoint(parkingPlace(on: screen))
+        let mac = NSEvent.mouseLocation
+        if capture.macStyle, pointerLayout != nil || windows.count <= 1,
+           let under = windows.values.first(where: { $0.screen?.frame.contains(mac) == true }) {
+            let inView = under.view.convert(under.convertPoint(fromScreen: mac), from: nil)
+            if let at = placeGuestCursor(at: inView, in: under) {
+                park = globalPoint(under.convertPoint(toScreen: under.view.convert(at, to: nil)))
+            }
+        }
+        capture.begin(park: park)
         windows.values.forEach { $0.view.overlay.show(true); $0.view.refreshCursor() }
         // A cursor set as the app comes to the front can be lost: set it
         // again once activation has settled.
@@ -611,6 +639,36 @@ final class App: NSObject, NSApplicationDelegate {
                 self.windows.values.forEach { $0.view.refreshCursor() }
             }
         }
+    }
+
+    @discardableResult
+    func placeGuestCursor(at point: CGPoint, in w: ScreenWindow) -> CGPoint? {
+        let picture = w.view.tiles.rect(in: w.view.bounds)
+        guard picture.width > 0, picture.height > 0 else { return nil }
+        let at = CGPoint(x: min(max(point.x, picture.minX), picture.maxX),
+                         y: min(max(point.y, picture.minY), picture.maxY))
+        let fx = (at.x - picture.minX) / picture.width
+        let fy = 1 - (at.y - picture.minY) / picture.height
+        if let n = pointerLayout?.fraction(scanout: w.scanout, fx: fx, fy: fy) {
+            w.view.input.move(fx: n.0, fy: n.1)
+        } else {
+            w.view.input.move(to: at, in: picture)
+        }
+        return at
+    }
+
+    func setPointerLayout(_ fields: [String]) {
+        var outputs: [Int: CGRect] = [:]
+        for field in fields {
+            let parts = field.split(separator: " ")
+            guard parts.count >= 5, parts[0].hasPrefix("Virtual-"),
+                  let n = Int(parts[0].dropFirst("Virtual-".count)),
+                  let x = Double(parts[1]), let y = Double(parts[2]),
+                  let width = Double(parts[3]), let height = Double(parts[4]), n > 0
+            else { continue }
+            outputs[n - 1] = CGRect(x: x, y: y, width: width, height: height)
+        }
+        pointerLayout = outputs.isEmpty ? nil : GuestLayout(outputs: outputs)
     }
 
     /// The window the guest's cursor is on: of those whose output has a
@@ -686,7 +744,7 @@ final class App: NSObject, NSApplicationDelegate {
         let input = InputTranslator(scanout: slot) { [weak self] device, events in
             self?.sendInput(device, events)
         }
-        let win = ScreenWindow(screen: screen, input: input, capture: capture, covering: !options.windowed)
+        let win = ScreenWindow(screen: screen, scanout: slot, input: input, capture: capture, covering: !options.windowed)
         win.view.onCapturedMotion = { [weak self] dx, dy in self?.pointerMoved(dx: dx, dy: dy) }
         win.view.onEntered = { [weak self, weak win] point in win.map { self?.enterFromMac($0, at: point) } }
         let pacer = Pacer(scanout: UInt32(slot), view: win.view) { [weak self] in self?.control.send($0) }

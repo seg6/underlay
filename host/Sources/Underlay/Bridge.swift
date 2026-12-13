@@ -22,6 +22,11 @@ enum Bridge {
         send(Proto.frame(.bridge, p))
     }
 
+    static func postScrollDirection() {
+        post("scroll-direction", [Config.naturalTrackpad ? "on" : "off",
+                                  Config.naturalMouse ? "on" : "off"])
+    }
+
     /// A bridge frame's payload, on the control socket's thread.
     static func receive(_ payload: Data) {
         guard let n = payload.first.map(Int.init), n > 0, payload.count >= 1 + n,
@@ -36,9 +41,12 @@ enum Bridge {
             case "ready":
                 Media.shared.resend()
                 Touch.shared.resend()
+                Bridge.post("pointer-flat", [Config.macStylePointers ? "on" : "off"])
+                Bridge.postScrollDirection()
             case "disk": DiskLock.shared.asked(fields)
             case "disk-state": DiskLock.shared.said(fields)
             case "disk-prepared": DiskLock.shared.prepared(fields)
+            case "pointer-layout": (NSApp.delegate as? App)?.setPointerLayout(fields)
             case "touch": Touch.shared.ask(fields)
             case "touch-cancel": Touch.shared.cancel(fields.first ?? "")
             case "notice": Notices.shared.show(fields)

@@ -218,13 +218,19 @@ trace for the benchmarking harness.
 ### Trackpad and mouse
 
 While Underlay is in front, the guest owns the pointer. The trackpad's
-touches are forwarded as a multitouch touchpad of the same physical size
-(named "Underlay Touchpad"), and the guest's libinput interprets them.
-`underlay-guest` configures the touchpad with Apple's defaults:
+touches are forwarded as a multitouch trackpad of the same physical size
+(named "Underlay Trackpad"), and the guest's libinput interprets them.
+`underlay-guest` configures the trackpad with Apple's defaults:
 two-finger click as right click, natural scrolling, and
 disable-while-typing.
 
 Other pointing devices appear as a relative mouse named "Underlay Mouse".
+
+With *Behave like the Mac*, the trackpad and mice are macOS pointer events
+on "Underlay Mouse Follows the Mac"; the guest's own devices are not used.
+Natural scrolling is set separately for the trackpad and mice. An absolute
+"Underlay Trackpad Follows the Mac" puts the guest cursor at the Mac
+cursor's place, using Plasma's output layout.
 
 The Mac's own cursor is hidden and detached from the mouse while the app
 is in front. When the app loses focus, macOS regains the pointer at the

@@ -120,9 +120,10 @@ impl InputDevice {
     fn name(&self) -> CString {
         match self.device {
             Device::Keyboard => c"Underlay Keyboard".to_owned(),
-            Device::Pointer(n) => CString::new(format!("Underlay Pointer {n}")).unwrap(),
-            Device::Touchpad => c"Underlay Touchpad".to_owned(),
+            Device::Pointer(_) => c"Underlay Trackpad Follows the Mac".to_owned(),
+            Device::Touchpad => c"Underlay Trackpad".to_owned(),
             Device::Mouse => c"Underlay Mouse".to_owned(),
+            Device::MouseMac => c"Underlay Mouse Follows the Mac".to_owned(),
         }
     }
 
@@ -184,11 +185,11 @@ impl InputDevice {
             // Exactly three buttons: the kernel's joystick driver takes an
             // absolute pointer with any others for a joystick.
             (Device::Pointer(_), EV_KEY) => (BTN_LEFT..=BTN_MIDDLE).for_each(&mut set),
-            (Device::Pointer(_) | Device::Mouse, EV_REL) => {
+            (Device::Pointer(_) | Device::Mouse | Device::MouseMac, EV_REL) => {
                 [REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES]
                     .into_iter()
                     .for_each(&mut set);
-                if self.device == Device::Mouse {
+                if matches!(self.device, Device::Mouse | Device::MouseMac) {
                     [REL_X, REL_Y].into_iter().for_each(&mut set);
                 }
             }
@@ -196,7 +197,7 @@ impl InputDevice {
             // Never sent, but an absolute mouse with wheels is told from a
             // joystick by having EV_MSC as well (joydev_dev_is_absolute_mouse).
             (Device::Pointer(_), EV_MSC) => set(MSC_SCAN),
-            (Device::Mouse, EV_KEY) => (BTN_LEFT..=BTN_EXTRA).for_each(&mut set),
+            (Device::Mouse | Device::MouseMac, EV_KEY) => (BTN_LEFT..=BTN_EXTRA).for_each(&mut set),
             (Device::Touchpad, EV_KEY) => [
                 BTN_LEFT,
                 BTN_TOUCH,
@@ -232,6 +233,10 @@ pub struct Inputs {
 
 impl Inputs {
     pub fn get(&self, device: Device) -> Option<&InputDevice> {
+        let device = match device {
+            Device::Pointer(_) => Device::Pointer(0),
+            device => device,
+        };
         self.devices.iter().find(|d| d.device == device)
     }
 }
@@ -340,13 +345,12 @@ unsafe extern "C" fn next_event(instance: *mut c_void, out: *mut krun_input_even
     }
 }
 
-/// Creates the keyboard, a pointer per scanout, the mouse and, given its
-/// size in hundredths of a millimetre, the touchpad, and adds them to the VM.
-pub fn add(ctx: u32, scanouts: u8, touchpad: Option<(i32, i32)>) -> Result<&'static Inputs> {
+/// Creates the keyboard, the pointer, the mouse and, given its size in
+/// hundredths of a millimetre, the touchpad, and adds them to the VM.
+pub fn add(ctx: u32, touchpad: Option<(i32, i32)>) -> Result<&'static Inputs> {
     let size = touchpad.unwrap_or((0, 0));
     let devices = std::iter::once(Device::Keyboard)
-        .chain((0..scanouts).map(Device::Pointer))
-        .chain([Device::Mouse])
+        .chain([Device::Pointer(0), Device::Mouse, Device::MouseMac])
         .chain(touchpad.map(|_| Device::Touchpad))
         .map(|d| InputDevice::new(d, size))
         .collect::<Result<_>>()?;
@@ -431,6 +435,19 @@ mod tests {
         let mut keys = [0u8; 96];
         d.capabilities(EV_KEY, &mut keys);
         assert!(bit(&keys, BTN_TOOL_QUINTTAP) && bit(&keys, BTN_LEFT) && !bit(&keys, BTN_LEFT + 1));
+    }
+
+    #[test]
+    fn mac_mouse_is_a_relative_mouse() {
+        let d = InputDevice::new(Device::MouseMac, (0, 0)).unwrap();
+        assert_eq!(d.name().to_str().unwrap(), "Underlay Mouse Follows the Mac");
+        let mut rel = [0u8; 96];
+        d.capabilities(EV_REL, &mut rel);
+        assert!(bit(&rel, REL_X) && bit(&rel, REL_Y));
+        assert!(bit(&rel, REL_WHEEL) && bit(&rel, REL_HWHEEL_HI_RES));
+        let mut keys = [0u8; 96];
+        d.capabilities(EV_KEY, &mut keys);
+        assert!(bit(&keys, BTN_LEFT) && bit(&keys, BTN_EXTRA) && !bit(&keys, BTN_TOUCH));
     }
 
     #[test]

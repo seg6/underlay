@@ -239,10 +239,10 @@ final class MouseInput {
 
     init(send: @escaping ([Proto.Event]) -> Void) { self.send = send }
 
-    /// Motion in points, which the guest takes as pixels at `scale`.
-    func move(dx: Double, dy: Double, scale: Double) {
-        remainder.x += dx * scale
-        remainder.y += dy * scale
+    func move(_ e: NSEvent, raw: Bool) {
+        let r = raw ? unaccelerated(e) : (e.deltaX, e.deltaY)
+        remainder.x += r.0
+        remainder.y += r.1
         let x = remainder.x.rounded(.towardZero), y = remainder.y.rounded(.towardZero)
         remainder.x -= x
         remainder.y -= y
@@ -258,9 +258,33 @@ final class MouseInput {
         send([.init(type: Evdev.key, code: code, value: down ? 1 : 0), Evdev.report])
     }
 
-    func scroll(_ e: NSEvent) {
-        let events = wheel.events(e)
+    func scroll(_ e: NSEvent, raw: Bool, natural: Bool) {
+        let d = raw ? rawScroll(e) : (e.scrollingDeltaX, e.scrollingDeltaY)
+        var direction = 1.0
+        if !raw {
+            if e.isDirectionInvertedFromDevice { direction *= -1 }
+            if natural { direction *= -1 }
+        }
+        let events = wheel.events(x: d.0 * direction, y: d.1 * direction,
+                                  precise: e.hasPreciseScrollingDeltas)
         if !events.isEmpty { send(events + [Evdev.report]) }
+    }
+
+    private func unaccelerated(_ e: NSEvent) -> (Double, Double) {
+        guard let g = e.cgEvent else { return (e.deltaX, e.deltaY) }
+        let x = g.getIntegerValueField(CGEventField(rawValue: 170)!)
+        let y = g.getIntegerValueField(CGEventField(rawValue: 171)!)
+        return (x == 0 && y == 0 && (e.deltaX != 0 || e.deltaY != 0)) ? (e.deltaX, e.deltaY) : (Double(x), Double(y))
+    }
+
+    private func rawScroll(_ e: NSEvent) -> (Double, Double) {
+        guard let g = e.cgEvent else { return (e.scrollingDeltaX, e.scrollingDeltaY) }
+        let x = g.getIntegerValueField(CGEventField(rawValue: 177)!)
+        let y = g.getIntegerValueField(CGEventField(rawValue: 178)!)
+        if x == 0 && y == 0 && (e.scrollingDeltaX != 0 || e.scrollingDeltaY != 0) {
+            return (e.scrollingDeltaX, e.scrollingDeltaY)
+        }
+        return (Double(x), Double(y))
     }
 
     func releaseAll() {
@@ -339,14 +363,28 @@ final class CursorOverlay {
 final class PointerCapture {
     let trackpad: TrackpadInput?
     let mouse: MouseInput
+    let mouseMac: MouseInput
+    var naturalTrackpad = true
+    var naturalMouse = false
+    private var touching = 0
+    private var touched = Date.distantPast
     private(set) var on = false
+    var macStyle = false {
+        didSet {
+            guard macStyle != oldValue, on else { return }
+            trackpad?.enable(!macStyle)
+            mouse.releaseAll()
+            mouseMac.releaseAll()
+        }
+    }
     private var hidden = false
     /// Logs where pointer events go (UNDERLAY_INPUT_LOG=1).
     let log = ProcessInfo.processInfo.environment["UNDERLAY_INPUT_LOG"] == "1"
 
-    init(trackpad: TrackpadInput?, mouse: MouseInput) {
+    init(trackpad: TrackpadInput?, mouse: MouseInput, mouseMac: MouseInput) {
         self.trackpad = trackpad
         self.mouse = mouse
+        self.mouseMac = mouseMac
     }
 
     /// Takes the pointer: the Mac's cursor stays at `park`, hidden, and
@@ -354,7 +392,7 @@ final class PointerCapture {
     func begin(park: CGPoint) {
         guard !on else { return }
         on = true
-        trackpad?.enable(true)
+        trackpad?.enable(!macStyle)
         CGWarpMouseCursorPosition(park)
         CGAssociateMouseAndMouseCursorPosition(0)
         if !hidden { NSCursor.hide(); hidden = true }
@@ -367,6 +405,7 @@ final class PointerCapture {
         on = false
         trackpad?.enable(false)
         mouse.releaseAll()
+        mouseMac.releaseAll()
         if let point { CGWarpMouseCursorPosition(point) }
         CGAssociateMouseAndMouseCursorPosition(1)
         if hidden { NSCursor.unhide(); hidden = false }
@@ -376,13 +415,13 @@ final class PointerCapture {
     /// Mouse events macOS made of the trackpad: the touches already told
     /// the guest. Taps and clicks can come just after the last finger lifts.
     private func fromTrackpad(_ e: NSEvent) -> Bool {
-        guard let trackpad else { return false }
+        guard !macStyle, let trackpad else { return false }
         return e.subtype == .touch || trackpad.active || trackpad.lifted(within: 0.3)
     }
 
-    func moved(_ e: NSEvent, scale: Double) {
+    func moved(_ e: NSEvent) {
         if fromTrackpad(e) { return }
-        mouse.move(dx: e.deltaX, dy: e.deltaY, scale: scale)
+        (macStyle ? mouseMac : mouse).move(e, raw: !macStyle)
     }
 
     func button(_ e: NSEvent, down: Bool) {
@@ -394,20 +433,28 @@ final class PointerCapture {
             if !down { self.trackpad?.pressure(stage: 0) }
             return
         }
-        mouse.button(e, down: down)
+        (macStyle ? mouseMac : mouse).button(e, down: down)
     }
 
     func scroll(_ e: NSEvent) {
-        if let trackpad, trackpad.active || trackpad.lifted(within: 0.3)
+        if !macStyle, let trackpad, trackpad.active || trackpad.lifted(within: 0.3)
             || (!e.momentumPhase.isEmpty && trackpad.lifted(within: 3)) { return }
-        mouse.scroll(e)
+        let trackpad = e.subtype == .touch || touching > 0 || Date().timeIntervalSince(touched) < 3
+        let natural = trackpad ? naturalTrackpad : naturalMouse
+        (macStyle ? mouseMac : mouse).scroll(e, raw: !macStyle, natural: natural)
     }
 
     func touches(_ e: NSEvent, in view: NSView) {
-        trackpad?.update(e.touches(matching: .touching, in: view))
+        let all = e.touches(matching: .touching, in: view)
+        let had = touching > 0
+        touching = all.count
+        if touching > 0 || had { touched = Date() }
+        guard !macStyle else { return }
+        trackpad?.update(all)
     }
 
     func pressure(_ e: NSEvent) {
+        guard !macStyle else { return }
         if log { NSLog("Underlay: pressure stage %d", e.stage) }
         trackpad?.pressure(stage: e.stage)
     }

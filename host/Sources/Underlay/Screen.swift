@@ -114,7 +114,7 @@ final class ScreenView: NSView {
             // macOS can drop a cursor set while the app was coming to the
             // front, and the parked cursor never moves to ask again.
             if NSCursor.current != blank { blank.set() }
-            capture.moved(e, scale: Double(window?.backingScaleFactor ?? 2))
+            capture.moved(e)
             onCapturedMotion?(e.deltaX, e.deltaY)
         } else {
             input.move(to: convert(e.locationInWindow, from: nil), in: tiles.rect(in: bounds))
@@ -162,17 +162,19 @@ final class ScreenView: NSView {
 
 final class ScreenWindow: NSWindow, NSWindowDelegate {
     let view: ScreenView
+    let scanout: Int
 
     /// Covering windows take the whole panel, the rows beside the notch
     /// included; macOS's own full screen stops below the notch. They sit
     /// above the menu bar, which the app hides while it is active.
-    init(screen: NSScreen, input: InputTranslator, capture: PointerCapture, covering: Bool) {
+    init(screen: NSScreen, scanout: Int, input: InputTranslator, capture: PointerCapture, covering: Bool) {
+        self.scanout = scanout
         view = ScreenView(frame: NSRect(origin: .zero, size: screen.frame.size), input: input, capture: capture)
         super.init(contentRect: screen.frame,
                    styleMask: covering ? [.borderless] : [.titled, .resizable, .closable, .miniaturizable],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
-        acceptsMouseMovedEvents = true
+        acceptsMouseMovedEvents = false
         backgroundColor = .black
         contentView = view
         // Keys go to the first responder, which is the window itself until

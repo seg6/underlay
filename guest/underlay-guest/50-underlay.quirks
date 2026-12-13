@@ -2,12 +2,12 @@
 
 # The Mac's trackpad, passed through raw. Apple's defaults: clicking with
 # two fingers is a right click, with three a middle one.
-[Underlay Touchpad]
-MatchName=Underlay Touchpad
+[Underlay Trackpad]
+MatchName=Underlay Trackpad
 MatchUdevType=touchpad
 ModelAppleTouchpad=1
 
-# The Mac's keyboard is built in, so typing pauses the touchpad.
+# The Mac's keyboard is built in, so typing pauses the trackpad.
 [Underlay Keyboard]
 MatchName=Underlay Keyboard
 AttrKeyboardIntegration=internal

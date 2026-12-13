@@ -286,7 +286,7 @@ fn main() -> Result<()> {
             ),
         )?;
     }
-    let inputs = input::add(ctx, args.displays.len() as u8, args.touchpad)?;
+    let inputs = input::add(ctx, args.touchpad)?;
 
     lock_disk(&args.disk)?;
     let disk = cstr(&args.disk)?;

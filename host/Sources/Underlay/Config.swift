@@ -98,6 +98,21 @@ enum Config {
         set { d.set(newValue, forKey: "openOnMac") }
     }
 
+    static var macStylePointers: Bool {
+        get { flag("macStylePointers", default: false) }
+        set { d.set(newValue, forKey: "macStylePointers") }
+    }
+
+    static var naturalTrackpad: Bool {
+        get { flag("naturalTrackpad", default: true) }
+        set { d.set(newValue, forKey: "naturalTrackpad") }
+    }
+
+    static var naturalMouse: Bool {
+        get { flag("naturalMouse", default: false) }
+        set { d.set(newValue, forKey: "naturalMouse") }
+    }
+
     /// Opening the app at login, which macOS keeps (System Settings,
     /// General, Login Items). Off unless switched on.
     static var startAtLogin: Bool {

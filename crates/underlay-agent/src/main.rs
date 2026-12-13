@@ -37,6 +37,8 @@ mod prefs;
 #[cfg(target_os = "linux")]
 mod scroll;
 #[cfg(target_os = "linux")]
+mod pointer;
+#[cfg(target_os = "linux")]
 mod sessions;
 #[cfg(target_os = "linux")]
 mod touch;
@@ -75,6 +77,7 @@ fn main() {
         },
         // One session's scrolling direction, as that session's user.
         Some("scroll") => scroll::main(),
+        Some("pointer") => pointer::main(),
         // In place of the sleep systemd-suspend.service would do.
         Some("suspend") => suspend::main(),
         _ => linux::main(),

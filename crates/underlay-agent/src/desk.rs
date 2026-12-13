@@ -18,7 +18,8 @@
 //! album, length and position in microseconds, the Mac application's name)
 //! comes down.
 
-use std::collections::HashMap;
+use anyhow::{Context, Result};
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
@@ -29,6 +30,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use underlay_proto::agent::Msg;
 use underlay_proto::{Bridge, Error};
+use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
+use wayland_client::protocol::{wl_output, wl_registry};
+use wayland_client::{Connection as WaylandConnection, Dispatch, QueueHandle};
 
 const SCAN: Duration = Duration::from_secs(2);
 const RESTART: Duration = Duration::from_secs(10);
@@ -148,6 +152,8 @@ impl Desks {
             let pw = libc::getpwuid(uid);
             if pw.is_null() { uid } else { (*pw).pw_gid }
         };
+        let wayland = wayland_display(Path::new(&runtime))
+            .map(|display| ("WAYLAND_DISPLAY", display));
         let mut child = Command::new("/proc/self/exe")
             .arg("desk")
             .env_clear()
@@ -158,6 +164,7 @@ impl Desks {
             .gid(gid)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .envs(wayland)
             .spawn()?;
         let stdin = child.stdin.take().expect("piped");
         let mut stdout = child.stdout.take().expect("piped");
@@ -176,7 +183,7 @@ impl Desks {
                             buf.drain(..len);
                             // Only what a session may say to the Mac.
                             if let Msg::Bridge(b) = m
-                                && matches!(b.topic.as_str(), "notice" | "media-cmd")
+                                && matches!(b.topic.as_str(), "notice" | "media-cmd" | "pointer-layout")
                             {
                                 me.to_host(b);
                             }
@@ -210,12 +217,14 @@ fn graphical_users() -> Vec<u32> {
 }
 
 fn has_compositor(runtime: &Path) -> bool {
-    std::fs::read_dir(runtime).is_ok_and(|d| {
-        d.flatten().any(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("wayland-") && !name.ends_with(".lock")
-        })
+    wayland_display(runtime).is_some()
+}
+
+fn wayland_display(runtime: &Path) -> Option<String> {
+    std::fs::read_dir(runtime).ok()?.flatten().find_map(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        (name.starts_with("wayland-") && !name.ends_with(".lock")).then(|| name.to_string())
     })
 }
 
@@ -426,6 +435,148 @@ fn say(b: Bridge) {
     }
 }
 
+#[derive(Default)]
+struct LayoutWatch {
+    dirty: bool,
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for LayoutWatch {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &WaylandConnection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, u32> for LayoutWatch {
+    fn event(
+        state: &mut Self,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        _: &u32,
+        _: &WaylandConnection,
+        _: &QueueHandle<Self>,
+    ) {
+        if matches!(event, wl_output::Event::Done) {
+            state.dirty = true;
+        }
+    }
+}
+
+fn layout() {
+    loop {
+        if let Err(e) = watch_layout() {
+            eprintln!("desk: layout: {e}");
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    }
+}
+
+fn watch_layout() -> Result<()> {
+    let conn =
+        WaylandConnection::connect_to_env().context("connecting to the Wayland compositor")?;
+    let (globals, mut queue) =
+        registry_queue_init::<LayoutWatch>(&conn).context("listing Wayland globals")?;
+    let qh = queue.handle();
+    let mut watch = LayoutWatch::default();
+    let mut bound = HashSet::new();
+    bind_outputs(&globals, &qh, &mut bound);
+    queue.roundtrip(&mut watch)?;
+    report_layout();
+    watch.dirty = false;
+    loop {
+        queue.blocking_dispatch(&mut watch)?;
+        if bind_outputs(&globals, &qh, &mut bound) {
+            queue.roundtrip(&mut watch)?;
+            watch.dirty = true;
+        }
+        if watch.dirty {
+            std::thread::sleep(Duration::from_millis(150));
+            queue.roundtrip(&mut watch)?;
+            watch.dirty = false;
+            report_layout();
+        }
+    }
+}
+
+fn bind_outputs(
+    globals: &GlobalList,
+    qh: &QueueHandle<LayoutWatch>,
+    bound: &mut HashSet<u32>,
+) -> bool {
+    let mut changed = false;
+    for g in globals.contents().clone_list() {
+        if g.interface == "wl_output" && bound.insert(g.name) {
+            let _: wl_output::WlOutput =
+                globals
+                    .registry()
+                    .bind(g.name, g.version.min(4), qh, g.name);
+            changed = true;
+        }
+    }
+    let present = globals
+        .contents()
+        .with_list(|list| list.iter().map(|g| g.name).collect::<HashSet<_>>());
+    let before = bound.len();
+    bound.retain(|name| present.contains(name));
+    changed || bound.len() != before
+}
+
+fn report_layout() {
+    if let Some(now) = pointer_layout() {
+        say(Bridge::new("pointer-layout", now));
+    }
+}
+
+fn pointer_layout() -> Option<String> {
+    let out = Command::new("kscreen-doctor")
+        .env("LC_ALL", "C.UTF-8")
+        .arg("-j")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_layout(&out.stdout)
+}
+
+fn parse_layout(json: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let mut fields = Vec::new();
+    for output in value.get("outputs")?.as_array()? {
+        if !output
+            .get("connected")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+            || !output
+                .get("enabled")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+        {
+            continue;
+        }
+        let name = output.get("name")?.as_str()?;
+        let pos = output.get("pos")?;
+        let size = output.get("size")?;
+        let scale = output
+            .get("scale")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(1.0)
+            .max(0.01);
+        let x = pos.get("x")?.as_f64()?;
+        let y = pos.get("y")?.as_f64()?;
+        // TODO: swap width and height for rotated outputs.
+        let width = size.get("width")?.as_f64()? / scale;
+        let height = size.get("height")?.as_f64()? / scale;
+        fields.push(format!("{name} {x} {y} {width} {height}"));
+    }
+    Some(fields.join("\0"))
+}
+
 /// Hears each `Notify` call on the session bus and passes it up.
 fn notices() -> zbus::Result<()> {
     let conn = Connection::session()?;
@@ -502,6 +653,10 @@ fn player() -> zbus::Result<()> {
                 Err(Error::Short) => break,
                 Err(_) => return Ok(()),
             };
+            if b.topic == "pointer-flat" {
+                report_layout();
+                continue;
+            }
             if b.topic != "media" {
                 continue;
             }
@@ -531,6 +686,7 @@ pub fn main() -> ! {
             eprintln!("desk: notices: {e}");
         }
     });
+    std::thread::spawn(layout);
     let code = match player() {
         Ok(()) => 0,
         Err(e) => {
@@ -555,5 +711,27 @@ mod tests {
         assert!(m.metadata().contains_key("xesam:artist"));
         assert!(Media::from(&Bridge::new("media", "none")).is_none());
         assert!(Media::from(&Bridge::new("media", "")).is_none());
+    }
+
+    #[test]
+    fn layout_reads_plasma_outputs() {
+        let json = br#"{
+            "outputs": [
+                {"connected": true, "enabled": true, "name": "Virtual-2",
+                 "pos": {"x": 0, "y": 0}, "size": {"width": 5120, "height": 2880},
+                 "scale": 2},
+                {"connected": true, "enabled": true, "name": "Virtual-1",
+                 "pos": {"x": 2560, "y": 162}, "size": {"width": 3420, "height": 2214},
+                 "scale": 2},
+                {"connected": false, "enabled": true, "name": "Virtual-3",
+                 "pos": {"x": 0, "y": 0}, "size": {"width": 1920, "height": 1080},
+                 "scale": 1}
+            ]
+        }"#;
+        assert_eq!(
+            parse_layout(json).as_deref(),
+            Some("Virtual-2 0 0 2560 1440\0Virtual-1 2560 162 1710 1107")
+        );
+        assert!(parse_layout(b"{}").is_none());
     }
 }
