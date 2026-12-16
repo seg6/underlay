@@ -49,6 +49,11 @@ final class AppPreferences: ObservableObject {
         onDisplays()
     }
 
+    func hideNotch(_ display: String, _ on: Bool) {
+        Screens.setHideNotch(on, of: display)
+        defaultDisplays = Screens.connected(defaults: true)
+    }
+
     func refresh() {
         let all = Screens.connected(defaults: true)
         if !ConnectedDisplay.same(all, defaultDisplays) { defaultDisplays = all }
@@ -95,7 +100,8 @@ final class AppPreferences: ObservableObject {
 
 extension ConnectedDisplay {
     static func same(_ a: [ConnectedDisplay], _ b: [ConnectedDisplay]) -> Bool {
-        a.map(\.id) == b.map(\.id) && a.map(\.owner) == b.map(\.owner) && a.map(\.screen.frame) == b.map(\.screen.frame)
+        a.map(\.id) == b.map(\.id) && a.map(\.owner) == b.map(\.owner) && a.map(\.hideNotch) == b.map(\.hideNotch)
+            && a.map(\.screen.frame) == b.map(\.screen.frame)
     }
 }
 

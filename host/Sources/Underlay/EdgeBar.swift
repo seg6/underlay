@@ -151,7 +151,7 @@ extension App {
                               dx: dx, dy: dy, now: ProcessInfo.processInfo.systemUptime) else { return false }
         // A display of macOS's above this one takes the pointer itself.
         let at = w.convertPoint(toScreen: w.view.convert(hot, to: nil))
-        if mixed, Screens.display(at: NSPoint(x: at.x, y: at.y + 3))?.owner == .mac { return false }
+        if mixed, Screens.display(at: Screens.beyondTop(of: w.frame, x: at.x))?.owner == .mac { return false }
         showEdgeBar(over: w)
         return true
     }

@@ -38,7 +38,8 @@ import Testing
     #expect(covering.frame == screen.frame)
 }
 
-@Test @MainActor func guestPresentationRoundTripKeepsLiveViewAndPlacement() throws {
+@Test(arguments: [CGFloat(0), CGFloat(32)]) @MainActor
+func guestPresentationRoundTripKeepsLiveViewAndPlacement(_ topInset: CGFloat) throws {
     _ = NSApplication.shared
     guard let screen = NSScreen.main else { return }
     let input = InputTranslator(scanout: 0) { _, _ in }
@@ -58,11 +59,20 @@ import Testing
     win.center()
     let frame = win.frame
     for _ in 0..<3 {
-        win.setCovering(true, on: screen, machine: machine) { _ in }
+        win.setCovering(true, on: screen, machine: machine, topInset: topInset) { _ in }
         #expect(win.frameAutosaveName.isEmpty)
         #expect(win.toolbar == nil)
         #expect(win.frame == screen.frame)
-        #expect(win.contentView === original)
+        #expect(win.view === original)
+        #expect(original.frame == NSRect(x: 0, y: 0, width: screen.frame.width, height: screen.frame.height - topInset))
+        if topInset > 0 {
+            let content = try #require(win.contentView)
+            #expect(content.hitTest(NSPoint(x: 10, y: screen.frame.height - 1)) === original)
+            #expect(content.hitTest(NSPoint(x: 10, y: 10)) === original)
+            #expect(content.hitTest(NSPoint(x: -1, y: 10)) == nil)
+        } else {
+            #expect(win.contentView === original)
+        }
         #expect(win.collectionBehavior.contains(.moveToActiveSpace))
         #expect(!win.styleMask.contains(.titled))
         #expect(win.level.rawValue > NSWindow.Level.mainMenu.rawValue)

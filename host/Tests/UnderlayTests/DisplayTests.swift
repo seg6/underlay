@@ -14,6 +14,45 @@ import Testing
     #expect(wide.capped(to: panel).arg == "3840x1620@100")
 }
 
+@Test func notchInsetPreservesPanelCapAndRefreshRate() {
+    let source = ScreenMode(width: 6400, height: 3600, hz: 30, widthMM: 940, heightMM: 530)
+    let capped = source.capped(to: CGSize(width: 3840, height: 2160))
+    let cropped = capped.belowNotch(30, screenHeight: 1800)
+    #expect(cropped.arg == "3840x2124@30/940x521")
+    #expect(cropped.topInset == 30)
+    #expect(capped.belowNotch(0, screenHeight: 1800) == capped)
+    #expect(capped.belowNotch(-1, screenHeight: 1800) == capped)
+    #expect(capped.belowNotch(1800, screenHeight: 1800) == capped)
+    let builtIn = ScreenMode(width: 3024, height: 1964, hz: 120, widthMM: 302, heightMM: 196)
+    #expect(builtIn.belowNotch(32, screenHeight: 982).arg == "3024x1900@120/302x190")
+}
+
+@Test func topEdgeLookupUsesTheWindowNotTheView() {
+    // A covering window on a notched display: its view stops 32 pt below
+    // the window's top, so the point beyond the top is above the window.
+    // On a display placed away from the origin: the point is 3 above the
+    // window's top, not 3 above the view's.
+    let window = NSRect(x: 1280, y: -182, width: 1512, height: 982)
+    let view = NSRect(x: 1280, y: -182, width: 1512, height: 950)
+    let beyond = Screens.beyondTop(of: window, x: 2036)
+    #expect(beyond == NSPoint(x: 2036, y: 803))
+    #expect(!window.insetBy(dx: -0.5, dy: -0.5).contains(beyond))
+    #expect(view.maxY + 3 < window.maxY)
+}
+
+@Test func notchChoiceIsKeptPerDisplay() {
+    let defaults = UserDefaults.standard
+    let saved = defaults.object(forKey: "displays")
+    defer { saved.map { defaults.set($0, forKey: "displays") } ?? defaults.removeObject(forKey: "displays") }
+    defaults.removeObject(forKey: "displays")
+    #expect(Screens.hiddenNotches.isEmpty)
+    Screens.setHideNotch(true, of: "A")
+    #expect(Screens.hiddenNotches == ["A"])
+    Screens.setHideNotch(true, of: "B")
+    Screens.setHideNotch(false, of: "A")
+    #expect(Screens.hiddenNotches == ["B"])
+}
+
 @Test @MainActor func wakeResetsTrackpad() {
     var events = [Proto.Event]()
     let pad = TrackpadInput(size: (14000, 8000)) { events += $0 }

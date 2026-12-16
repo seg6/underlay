@@ -222,6 +222,14 @@ extension GuestSpaceWindow {
     }
 }
 
+/// The captured pointer parks in the notch. Forward strip clicks and
+/// trackpad presses to Linux even though its view stops below the strip.
+private final class BelowNotch: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? subviews.first : nil
+    }
+}
+
 final class ScreenWindow: NSWindow, NSWindowDelegate, GuestSpaceWindow {
     let view: ScreenView
     private var bar: WindowBar?
@@ -230,7 +238,7 @@ final class ScreenWindow: NSWindow, NSWindowDelegate, GuestSpaceWindow {
 
     /// Keep the view and its live scanout, cursor, input translator and HUD.
     /// The covering frame must never become the saved window position.
-    func setCovering(_ covering: Bool, on screen: NSScreen, machine: Machine?,
+    func setCovering(_ covering: Bool, on screen: NSScreen, machine: Machine?, topInset: CGFloat = 0,
                      action: @escaping (GuestAction) -> Void) {
         guard styleMask.contains(.titled) == covering else { return }
         view.input.releaseAll()
@@ -245,7 +253,7 @@ final class ScreenWindow: NSWindow, NSWindowDelegate, GuestSpaceWindow {
             bar = nil
             styleMask = .borderless
             configureCovering()
-            cover(screen)
+            cover(screen, topInset: topInset)
         } else {
             level = .normal
             collectionBehavior = [.fullScreenNone]
@@ -328,7 +336,7 @@ final class ScreenWindow: NSWindow, NSWindowDelegate, GuestSpaceWindow {
     /// Covering windows take the whole panel, the rows beside the notch
     /// included; macOS's own full screen stops below the notch. They sit
     /// above the menu bar, which the app hides while it is active.
-    init(screen: NSScreen, input: InputTranslator, capture: PointerCapture, covering: Bool) {
+    init(screen: NSScreen, input: InputTranslator, capture: PointerCapture, covering: Bool, topInset: CGFloat = 0) {
         view = ScreenView(frame: NSRect(origin: .zero, size: screen.frame.size), input: input, capture: capture)
         super.init(contentRect: screen.frame,
                    styleMask: covering ? [.borderless] : Self.titledStyle,
@@ -344,7 +352,7 @@ final class ScreenWindow: NSWindow, NSWindowDelegate, GuestSpaceWindow {
         delegate = self
         if covering { configureCovering() }
         else { collectionBehavior = [.fullScreenNone] }
-        cover(screen)
+        cover(screen, topInset: topInset)
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -355,10 +363,27 @@ final class ScreenWindow: NSWindow, NSWindowDelegate, GuestSpaceWindow {
         }
     }
 
-    func cover(_ screen: NSScreen) {
+    func cover(_ screen: NSScreen, topInset: CGFloat = 0) {
         view.setRefreshRate(screen.maximumFramesPerSecond)
+        let inset = styleMask.contains(.titled) ? 0 : topInset
+        if inset > 0 {
+            if !(contentView is BelowNotch) {
+                view.removeFromSuperview()
+                let below = BelowNotch(frame: NSRect(origin: .zero, size: screen.frame.size))
+                below.addSubview(view)
+                contentView = below
+            }
+            view.autoresizingMask = []
+            view.clipsToBounds = true
+        } else if contentView !== view {
+            view.removeFromSuperview()
+            contentView = view
+            view.autoresizingMask = [.width, .height]
+        }
         guard styleMask.contains(.titled) else {
             setFrame(screen.frame, display: true)
+            view.frame = NSRect(x: 0, y: 0, width: screen.frame.width, height: screen.frame.height - inset)
+            makeFirstResponder(view)
             return
         }
         let aspect = screen.frame.size

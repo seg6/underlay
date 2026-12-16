@@ -116,7 +116,9 @@ one window per scanout and passes a `--display` argument for each to
 ⌃⌥⌘W changes all Linux windows between full screen and windowed mode.
 The same views keep their scanouts, surfaces and input translators.
 The app restores each window’s placement, updates the notch information
-and reattaches display links without changing guest display modes.
+and reattaches display links. Guest display modes stay as they are, except
+on a display kept below its notch, which takes the full or the cropped mode
+(see [The notch](#the-notch)).
 
 A return from macOS restores the covering windows on the current Space.
 If the key window is still invisible after 400 ms, the app retries.
@@ -169,10 +171,19 @@ cursor travels as part of the frame.
 
 ### The notch
 
-In full screen the window covers the panel, including the area either side of
-the MacBook's notch, so the guest has every pixel. The rectangle hidden
-by the notch is published by the agent on the system bus so that a
-desktop can keep it clear:
+Underlay can leave a black strip across the top of every connected display
+macOS reports a camera housing for, built-in or not, and give Linux only
+the rows below it. The host detects the notch from the display's safe area
+and sets the virtual display mode, so Linux needs no Apple display driver.
+The agent reports no notch in this mode. Clicks and trackpad presses in
+the black strip still reach Linux.
+
+**Hide the notch** is chosen per display in **Settings → Displays**, under
+each display that has a notch, and is off unless chosen. The choice follows
+the display across reconnects and takes effect the next time Linux starts.
+It applies in full screen only; switching to a window restores the full
+display mode. For a display that is not cropped, the agent publishes the
+hidden rectangle on the system bus so the desktop can keep it clear:
 
 ```sh
 busctl get-property org.underlay.Host /org/underlay/Host org.underlay.Host1 Notches

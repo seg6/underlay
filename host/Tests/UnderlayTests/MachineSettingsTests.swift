@@ -156,6 +156,8 @@ import Testing
     #expect(model.pendingSections == ["Resources", "Integrations"])
     model.booted?.shares.append(SharedFolder(path: "/tmp/example", name: "example", readOnly: true))
     #expect(model.pendingSections == ["Resources", "Sharing", "Integrations"])
+    model.booted?.hiddenNotches.insert("display-a")
+    #expect(model.pendingSections == ["Resources", "Sharing", "Integrations", "Displays"])
     model.booted = model.machine
     #expect(model.pendingSections.isEmpty)
 }

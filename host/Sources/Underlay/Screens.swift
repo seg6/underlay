@@ -14,6 +14,17 @@ struct ScreenMode: Equatable {
     var hz: Int
     var widthMM: Int
     var heightMM: Int
+    var topInset: CGFloat = 0
+
+    func belowNotch(_ inset: CGFloat, screenHeight: CGFloat) -> Self {
+        guard inset > 0, inset < screenHeight else { return self }
+        var mode = self
+        let fraction = (screenHeight - inset) / screenHeight
+        mode.height = max(1, Int((CGFloat(height) * fraction).rounded()))
+        mode.heightMM = Int((CGFloat(heightMM) * fraction).rounded())
+        mode.topInset = inset
+        return mode
+    }
 
     /// A scaled macOS desktop can have a backing store much larger than
     /// the actual panel. Keep its aspect ratio, rotation, refresh and EDID.
@@ -77,6 +88,9 @@ struct ConnectedDisplay: Identifiable {
     let owner: Owner
     /// Its scanout, while it is Linux's and one is free.
     let slot: Int?
+    /// Linux is to stay below this display's notch. Chosen per display,
+    /// and only a display with a notch can take it.
+    let hideNotch: Bool
 }
 
 enum Screens {
@@ -105,7 +119,16 @@ enum Screens {
         return "display-\(CGDisplayVendorNumber(d))-\(CGDisplayModelNumber(d))-\(CGDisplaySerialNumber(d))"
     }
 
-    static func mode(_ screen: NSScreen) -> ScreenMode {
+    static func notchInset(_ screen: NSScreen) -> CGFloat {
+        max(0, screen.safeAreaInsets.top)
+    }
+
+    static func mode(_ screen: NSScreen, hideNotch: Bool = false) -> ScreenMode {
+        let mode = fullMode(screen)
+        return hideNotch ? mode.belowNotch(notchInset(screen), screenHeight: screen.frame.height) : mode
+    }
+
+    private static func fullMode(_ screen: NSScreen) -> ScreenMode {
         let scale = screen.backingScaleFactor
         let display = id(screen)
         let mm = CGDisplayScreenSize(display)
@@ -131,7 +154,7 @@ enum Screens {
     /// corners, as deep as the safe area's top inset. Nil for a screen
     /// without one.
     static func notch(_ screen: NSScreen) -> (x: Int, width: Int, height: Int)? {
-        let top = screen.safeAreaInsets.top
+        let top = notchInset(screen)
         guard top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea else {
             return nil
         }
@@ -152,16 +175,19 @@ enum Screens {
         var owner: Owner
         var slot: Int?
         var seen: Double
+        var hideNotch: Bool
 
         init(_ d: [String: Any], fallback: Owner) {
             owner = (d["owner"] as? String).flatMap(Owner.init) ?? fallback
             slot = d["slot"] as? Int
             seen = d["seen"] as? Double ?? 0
+            hideNotch = d["hideNotch"] as? Bool ?? false
         }
 
         var dictionary: [String: Any] {
             var d: [String: Any] = ["owner": owner.rawValue, "seen": seen]
             if let slot { d["slot"] = slot }
+            if hideNotch { d["hideNotch"] = true }
             return d
         }
     }
@@ -200,6 +226,21 @@ enum Screens {
         save(known)
     }
 
+    /// Off unless chosen, so an existing setup is not changed. It is the
+    /// app's choice for the display, whichever machine runs.
+    static func setHideNotch(_ on: Bool, of key: String) {
+        var known = load()
+        var k = known[key] ?? Known([:], fallback: newOwner)
+        k.hideNotch = on
+        known[key] = k
+        save(known)
+    }
+
+    /// Every display chosen to stay below its notch, connected or not.
+    static var hiddenNotches: Set<String> {
+        Set(load().filter(\.value.hideNotch).keys)
+    }
+
     /// The displays connected now, each with its owner and, for Linux's,
     /// its scanout. A display keeps the scanout it had; one that never had
     /// any takes a scanout no known display remembers, and failing that the
@@ -231,7 +272,8 @@ enum Screens {
         if !defaults, machine == nil, !(known.mapValues(\.dictionary) as NSDictionary).isEqual(before) { save(known) }
         return screens.map {
             ConnectedDisplay(id: $0.key, name: $0.screen.localizedName, screen: $0.screen,
-                             owner: owner($0.key), slot: slots[$0.key])
+                             owner: owner($0.key), slot: slots[$0.key],
+                             hideNotch: known[$0.key]!.hideNotch && notchInset($0.screen) > 0)
         }
     }
 
@@ -255,6 +297,13 @@ enum Screens {
             slots[key] = slot
         }
         return slots
+    }
+
+    /// Just past the top edge of a window, as the pointer leaves upwards. A
+    /// view that stops below the notch's strip is lower than the window, so
+    /// this is the window's edge, not the view's.
+    static func beyondTop(of window: NSRect, x: CGFloat) -> NSPoint {
+        NSPoint(x: x, y: window.maxY + 3)
     }
 
     /// The display on each scanout now.
