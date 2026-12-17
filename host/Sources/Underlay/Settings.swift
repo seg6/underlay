@@ -112,7 +112,7 @@ final class SettingsModel: ObservableObject {
         let disk = target.effectiveDiskGB
         let size = (try? FileManager.default.attributesOfItem(atPath: target.disk.path)[.size] as? NSNumber)?.intValue ?? 0
         // The disk only grows: never offer less than it is.
-        minDiskGB = max(16, (size + (1 << 30) - 1) >> 30)
+        minDiskGB = max(12, (size + (1 << 30) - 1) >> 30)
         diskGB = max(disk, minDiskGB)
         bridgeInterface = target.bridgeInterface
         nested = target.startNested
@@ -215,7 +215,7 @@ struct MachineTab: View {
                     Text("\(model.maxMemoryGB) GB installed on this Mac")
                 }
                 LabeledContent {
-                    Stepper("\(model.diskGB) GB", value: $model.diskGB, in: model.minDiskGB...4096, step: 16)
+                    Stepper("\(model.diskGB) GB", value: $model.diskGB, in: model.minDiskGB...4096, step: 4)
                 } label: {
                     Text("Disk capacity")
                     Text("\(Config.gigabytes(model.diskUsed)) used on this Mac")

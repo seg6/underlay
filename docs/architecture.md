@@ -549,7 +549,7 @@ Quit and ⌃⌥⌘Q shut Linux down and exit Underlay.
 |---|---|
 | `cpus` | All of the Mac's cores but two |
 | `memoryMiB` | Half of the Mac's memory |
-| `diskGiB` | 128. The disk can be enlarged but not shrunk. |
+| `diskGiB` | 12. The disk can be enlarged but not shrunk. |
 | `encryptedVolume` | LUKS UUID, present only for encrypted disks. |
 | `nested` | Off. Exposes KVM on supported Macs. |
 

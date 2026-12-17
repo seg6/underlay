@@ -30,7 +30,7 @@ struct Machine: Codable, Equatable, Identifiable {
     var diskGiB = 0
     var effectiveCPUs: Int { cpus > 0 ? cpus : max(2, ProcessInfo.processInfo.activeProcessorCount - 2) }
     var effectiveMemoryMiB: Int { memoryMiB > 0 ? memoryMiB : Int(ProcessInfo.processInfo.physicalMemory / 2 / (1 << 20)) }
-    var effectiveDiskGB: Int { diskGiB > 0 ? diskGiB : 128 }
+    var effectiveDiskGB: Int { diskGiB > 0 ? diskGiB : 12 }
     var shares: [SharedFolder] = []
     var created = Date()
     /// Which distribution, as Distro names them or as the system on an
