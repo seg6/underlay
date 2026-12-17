@@ -2,7 +2,7 @@
 import Foundation
 
 enum Proto {
-    static let version: UInt32 = 8
+    static let version: UInt32 = 9
     /// underlayd's exit status when the guest reset itself (underlay-proto).
     static let resetExitCode: Int32 = 100
     static let diskInUseExitCode: Int32 = 101
@@ -32,6 +32,7 @@ enum Proto {
     static func pointer(_ scanout: Int) -> UInt8 { UInt8(1 + scanout) }
     static let touchpad: UInt8 = 0x40
     static let mouse: UInt8 = 0x41
+    static let mouseMac: UInt8 = 0x42
     static let touchSlots = 10
 
     static let maxPayload = 64 * 1024

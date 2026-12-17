@@ -45,6 +45,8 @@ mod prefs;
 #[cfg(target_os = "linux")]
 mod scroll;
 #[cfg(target_os = "linux")]
+mod pointer;
+#[cfg(target_os = "linux")]
 mod sessions;
 #[cfg(target_os = "linux")]
 mod setup;
@@ -92,6 +94,8 @@ fn main() {
         Some("scroll") => scroll::main(),
         // One session's Plasma panels, after the outputs changed.
         Some("panels") => panels::main(),
+        // One session's pointer acceleration, for the desktop's own devices.
+        Some("pointer") => pointer::main(),
         // In place of the sleep systemd-suspend.service would do.
         Some("suspend") => suspend::main(),
         _ => linux::main(),

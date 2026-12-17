@@ -32,7 +32,7 @@ import Testing
 @Test @MainActor func dragSignalsBlockPointerHandoffIndependently() {
     let pad = TrackpadInput(size: (14000, 8000)) { _ in }
     let mouse = MouseInput { _ in }
-    let capture = PointerCapture(trackpad: pad, mouse: mouse)
+    let capture = PointerCapture(trackpad: pad, mouse: mouse, mouseMac: MouseInput { _ in })
     for event in [NSEvent.EventType.leftMouseDragged, .rightMouseDragged, .otherMouseDragged] {
         #expect(capture.dragging(event, buttons: 0))
     }

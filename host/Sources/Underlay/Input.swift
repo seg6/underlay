@@ -87,14 +87,20 @@ enum Evdev {
 }
 
 /// Wheel and two-finger scrolling as high-resolution wheel steps, 120 to a
-/// notch. macOS has already applied natural scrolling.
+/// notch, in the device's direction so the guest's natural scrolling applies.
 struct WheelSteps {
     private var remainder = (x: 0.0, y: 0.0)
 
     mutating func events(_ e: NSEvent) -> [Proto.Event] {
-        let perPoint = e.hasPreciseScrollingDeltas ? 120.0 / 12.0 : 120.0
-        remainder.x += e.scrollingDeltaX * perPoint
-        remainder.y += e.scrollingDeltaY * perPoint
+        let direction = e.isDirectionInvertedFromDevice ? -1.0 : 1.0
+        return events(x: e.scrollingDeltaX * direction, y: e.scrollingDeltaY * direction,
+                      precise: e.hasPreciseScrollingDeltas)
+    }
+
+    mutating func events(x: Double, y: Double, precise: Bool) -> [Proto.Event] {
+        let perPoint = precise ? 120.0 / 12.0 : 120.0
+        remainder.x += x * perPoint
+        remainder.y += y * perPoint
         let hx = remainder.x.rounded(.towardZero), hy = remainder.y.rounded(.towardZero)
         remainder.x -= hx
         remainder.y -= hy

@@ -62,7 +62,7 @@ import Testing
     let app = App(options: Options())
     #expect(!app.applicationShouldTerminateAfterLastWindowClosed(application))
     let input = InputTranslator(scanout: 0) { _, _ in }
-    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in })
+    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in }, mouseMac: MouseInput { _ in })
     let window = ScreenWindow(screen: screen, input: input, capture: capture, covering: false)
     var closes = 0
     window.onUserClose = { closes += 1 }

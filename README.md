@@ -68,7 +68,7 @@ on **Resources → Nested virtualization** and restart the machine.
 |---|---|
 | Display | A Wayland desktop at the panel's native resolution and 120 Hz, paced by the Mac's vsync. External displays are supported. |
 | Graphics | Vulkan 1.4 on the Mac's GPU through Venus and KosmicKrisp, and OpenGL 4.6 through Zink. |
-| Input | Every key reaches Linux, including system shortcuts and media keys. The trackpad is passed through as a multitouch touchpad, so scrolling, tapping and gestures are handled by libinput. |
+| Input | Every key reaches Linux, including system shortcuts and media keys. The trackpad is passed through as a multitouch touchpad, so scrolling, tapping and gestures are handled by libinput. With *Behave like the Mac*, macOS acceleration applies. |
 | Distributions | Arch Linux, Fedora 45, Ubuntu 26.04 LTS and Debian 13, each installed from the distribution's own image and checked against its signature. A Linux disk image you already have can be imported. |
 | Boot | Direct kernel boot on every distribution. Encrypted disks unlock before Linux starts its services. |
 | Hardware | Sound, the microphone, networking, the battery, the lid, sleep, the clock and the time zone. |

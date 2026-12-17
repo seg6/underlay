@@ -6,7 +6,7 @@ import Testing
     _ = NSApplication.shared
     guard let screen = NSScreen.main else { return }
     let input = InputTranslator(scanout: 0) { _, _ in }
-    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in })
+    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in }, mouseMac: MouseInput { _ in })
     let win = ScreenWindow(screen: screen, input: input, capture: capture, covering: false)
     defer { win.close() }
     var machine = Machine(id: "test", name: String(repeating: "Linux ", count: 10))
@@ -42,7 +42,7 @@ import Testing
     _ = NSApplication.shared
     guard let screen = NSScreen.main else { return }
     let input = InputTranslator(scanout: 0) { _, _ in }
-    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in })
+    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in }, mouseMac: MouseInput { _ in })
     let win = ScreenWindow(screen: screen, input: input, capture: capture, covering: true)
     defer { win.close() }
     let original = win.view

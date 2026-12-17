@@ -317,8 +317,10 @@ it, then exercises suspend from Linux itself.
 Settings that have no control in the app can be changed with
 `defaults write <bundle id> KEY -bool NO`:
 
-| Key | Effect when disabled |
+| Key | Effect |
 |---|---|
 | `clipboard` | Disables clipboard sharing in both directions |
 | `followTimeZone` | The guest keeps its own time zone |
-| `followScrolling` | The guest keeps its own scrolling direction |
+| `naturalTrackpad` | Enabled: trackpad content follows the fingers |
+| `naturalMouse` | Enabled: mouse wheel content follows the wheel |
+| `macStylePointers` | Enabled: macOS acceleration and momentum scrolling (Behave like the Mac) |

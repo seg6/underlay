@@ -234,17 +234,25 @@ In windowed mode macOS keeps the pointer. The guest receives absolute
 coordinates inside each Linux window.
 
 In full screen with Linux in front, the guest owns the pointer. The trackpad's
-touches are forwarded as a multitouch touchpad of the same physical size
-(named "Underlay Touchpad"), and the guest's libinput interprets them.
-`underlay-guest` configures the touchpad with Apple's defaults:
+touches are forwarded as a multitouch trackpad of the same physical size
+(named "Underlay Trackpad"), and the guest's libinput interprets them.
+`underlay-guest` configures the trackpad with Apple's defaults:
 two-finger click as right click, natural scrolling, and
 disable-while-typing.
 
 Other pointing devices appear as a relative mouse named "Underlay Mouse".
-Its motion is sent as macOS moves the pointer, with macOS's acceleration,
-one point to one of the guest's scaled pixels, so the pointer goes as far
-as it would on macOS. The agent gives the mouse libinput's flat profile in
-each desktop, so the guest does not accelerate it a second time.
+Its motion is counted in points, one to one of the guest's scaled pixels,
+so the pointer goes as far as it would on macOS, and it is the device's
+own motion, which the desktop's libinput accelerates as it does any
+mouse's. Natural scrolling is set separately for the trackpad and for the
+mouse.
+
+With *Behave like the Mac*, the trackpad's touches and the mouse's motion
+come from macOS as pointer events, already accelerated, on "Underlay
+Mouse Follows the Mac"; the guest's own devices are not used, and the
+agent gives that mouse libinput's flat profile in each desktop so the
+guest does not accelerate it a second time. The absolute pointer devices
+are named "Underlay Trackpad Follows the Mac".
 
 The Mac's own cursor is hidden and detached from the mouse while the app
 is in front. When the app loses focus, macOS regains the pointer at the

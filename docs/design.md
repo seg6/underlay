@@ -382,8 +382,8 @@ back to macOS, from either side.
 derives from it, or as the touches themselves.
 
 **Decision.** The app converts the trackpad's touches into a multitouch
-touchpad of the same physical size, and its Force Touch click into the
-touchpad's single button. The guest's libinput does the rest.
+trackpad of the same physical size, and its Force Touch click into the
+trackpad's single button. The guest's libinput does the rest.
 
 **Consequences.**
 
@@ -393,6 +393,9 @@ touchpad's single button. The guest's libinput does the rest.
   millisecond.
 - The pointer lives in the guest, so the Mac's cursor is detached from
   the mouse and hidden while the app is in front.
+- *Behave like the Mac* uses separate macOS-style devices, so the guest's
+  own trackpad and mouse settings survive. Natural scrolling is set per
+  device.
 
 **Reconsider if** macOS's own trackpad gestures interfere. An application
 cannot take them from the window server.

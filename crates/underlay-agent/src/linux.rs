@@ -157,7 +157,9 @@ fn serve_messages(
                 crate::ports::ENABLED.store(true, std::sync::atomic::Ordering::Release);
             }
             Msg::Bridge(b) => {
-                if !crate::touch::from_mac(&b) {
+                let touch = crate::touch::from_mac(&b);
+                let prefs = follow.from_mac(&b);
+                if !touch && !prefs {
                     desks.mac_said(b);
                 }
             }

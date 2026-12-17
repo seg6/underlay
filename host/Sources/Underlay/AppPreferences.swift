@@ -5,6 +5,7 @@ import SwiftUI
 final class AppPreferences: ObservableObject {
     private let d = UserDefaults.standard
     var onPrefs: () -> Void = {}
+    var onPointers: () -> Void = {}
     var onHUD: () -> Void = {}
     var diagnostics: () -> Diagnostics? = { nil }
     var onLogs: () -> Void = {}
@@ -20,7 +21,27 @@ final class AppPreferences: ObservableObject {
     @Published var commandStatus = Bundled.terminal.status
     @Published var commandFailure: String?
     @Published var followTimeZone: Bool { didSet { d.set(followTimeZone, forKey: "followTimeZone"); onPrefs() } }
-    @Published var followScrolling: Bool { didSet { d.set(followScrolling, forKey: "followScrolling"); onPrefs() } }
+    @Published var naturalTrackpad: Bool {
+        didSet {
+            guard naturalTrackpad != Config.naturalTrackpad else { return }
+            Config.naturalTrackpad = naturalTrackpad
+            onPrefs()
+        }
+    }
+    @Published var naturalMouse: Bool {
+        didSet {
+            guard naturalMouse != Config.naturalMouse else { return }
+            Config.naturalMouse = naturalMouse
+            onPrefs()
+        }
+    }
+    @Published var macStylePointers: Bool {
+        didSet {
+            guard macStylePointers != Config.macStylePointers else { return }
+            Config.macStylePointers = macStylePointers
+            onPointers()
+        }
+    }
     @Published var edgeBar: Bool { didSet { d.set(edgeBar, forKey: "edgeBar") } }
     @Published var hud: Bool { didSet { d.set(hud, forKey: "hud"); onHUD() } }
     @Published var startAtLogin: Bool { didSet { if startAtLogin != Config.startAtLogin { Config.startAtLogin = startAtLogin } } }
@@ -37,7 +58,9 @@ final class AppPreferences: ObservableObject {
         forwardPorts = Config.forwardPorts
         openOnMac = Config.openOnMac
         followTimeZone = flag("followTimeZone", true)
-        followScrolling = flag("followScrolling", true)
+        naturalTrackpad = Config.naturalTrackpad
+        naturalMouse = Config.naturalMouse
+        macStylePointers = Config.macStylePointers
         hud = d.bool(forKey: "hud")
         edgeBar = flag("edgeBar", true)
         startAtLogin = Config.startAtLogin
@@ -198,7 +221,20 @@ struct GeneralTab: View {
             }
             SettingsGroup("All machines") {
                 Toggle("Use the Mac’s time zone", isOn: $model.followTimeZone)
-                Toggle("Match the Mac’s scroll direction", isOn: $model.followScrolling)
+                Toggle(isOn: $model.naturalTrackpad) {
+                    Text("Trackpad: natural scrolling")
+                    Text("Trackpad content follows your fingers.")
+                }
+                Toggle(isOn: $model.naturalMouse) {
+                    Text("Mouse: natural scrolling")
+                    Text("Wheel content follows the wheel. Off is standard scrolling.")
+                }
+            }
+            SettingsGroup("Trackpad & Mice", note: "When Behave like the Mac is off, raw input is passed to Linux.") {
+                Toggle(isOn: $model.macStylePointers) {
+                    Text("Behave like the Mac")
+                    Text("Acceleration and momentum scrolling come from macOS. KDE Plasma only.")
+                }
             }
             if Bundled.isBundle {
                 SettingsGroup("Terminal") {

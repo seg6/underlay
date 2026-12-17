@@ -65,7 +65,7 @@ import Testing
     var events = [Proto.Event]()
     let mouse = MouseInput { events += $0 }
     let pad = TrackpadInput(size: (14000, 8000)) { _ in }
-    let capture = PointerCapture(trackpad: pad, mouse: mouse)
+    let capture = PointerCapture(trackpad: pad, mouse: mouse, mouseMac: MouseInput { _ in })
     pad.enable(true)
     mouse.button(Evdev.btnLeft, down: true)
     pad.updateRaw([Contact(id: 1, x: 0.6, y: 0.5, major: 6, minor: 4)])
@@ -77,7 +77,7 @@ import Testing
 }
 
 @MainActor private func testScreenView() -> ScreenView {
-    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in })
+    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in }, mouseMac: MouseInput { _ in })
     return ScreenView(frame: .zero, input: InputTranslator(scanout: 0) { _, _ in }, capture: capture)
 }
 

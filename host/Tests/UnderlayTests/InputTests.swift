@@ -38,7 +38,7 @@ private func contact(_ id: Int, _ x: Double) -> Contact {
     var time = 0.0
     var events = [Proto.Event]()
     let pad = TrackpadInput(size: (14000, 8000), now: { time }) { _ in }
-    let capture = PointerCapture(trackpad: pad, mouse: MouseInput { events += $0 })
+    let capture = PointerCapture(trackpad: pad, mouse: MouseInput { events += $0 }, mouseMac: MouseInput { _ in })
     pad.enable(true)
     pad.updateRaw([contact(1, 0.4), contact(2, 0.6)])
     capture.moved(dx: 4, dy: 0)
@@ -53,6 +53,17 @@ private func contact(_ id: Int, _ x: Double) -> Contact {
     pad.updateRaw([])
     capture.moved(dx: 6, dy: 0)
     #expect(events.filter { $0.type == Evdev.rel }.map(\.value) == [6])
+}
+
+@Test @MainActor func inputMacStyleMotionUsesItsOwnMouse() {
+    var raw = [Proto.Event](), mac = [Proto.Event]()
+    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { raw += $0 },
+                                 mouseMac: MouseInput { mac += $0 })
+    capture.moved(dx: 4, dy: 0)
+    capture.macStyle = true
+    capture.moved(dx: 0, dy: -3)
+    #expect(raw.filter { $0.type == Evdev.rel }.map(\.value) == [4])
+    #expect(mac.filter { $0.type == Evdev.rel }.map(\.value) == [-3])
 }
 
 @Test @MainActor func inputFocusLossDropsContactsAndLatePressure() {

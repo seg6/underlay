@@ -4,7 +4,7 @@ import Testing
 @testable import Underlay
 
 @Test @MainActor func coveredScanoutDefersLayersAndReplaysLatestCompleteSurface() throws {
-    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in })
+    let capture = PointerCapture(trackpad: nil, mouse: MouseInput { _ in }, mouseMac: MouseInput { _ in })
     let view = ScreenView(frame: .zero, input: InputTranslator(scanout: 0) { _, _ in }, capture: capture)
     var reports = [Data]()
     let pacer = Pacer(scanout: 0, view: view) { reports.append($0) }

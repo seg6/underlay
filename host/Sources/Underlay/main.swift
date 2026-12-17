@@ -132,7 +132,12 @@ final class App: NSObject, NSApplicationDelegate {
             TrackpadInput(size: size) { [weak self] in self?.sendInput(Proto.touchpad, $0) }
         }
         let mouse = MouseInput { [weak self] in self?.sendInput(Proto.mouse, $0) }
-        return PointerCapture(trackpad: trackpad, mouse: mouse)
+        let mouseMac = MouseInput { [weak self] in self?.sendInput(Proto.mouseMac, $0) }
+        let capture = PointerCapture(trackpad: trackpad, mouse: mouse, mouseMac: mouseMac)
+        capture.macStyle = Config.macStylePointers
+        capture.naturalTrackpad = Config.naturalTrackpad
+        capture.naturalMouse = Config.naturalMouse
+        return capture
     }()
     var display: DisplayChannel!
     var frames = 0
@@ -925,7 +930,8 @@ final class App: NSObject, NSApplicationDelegate {
         // else (a change of screens, the menu bar coming back) asks.
         guard !options.windowed, !options.background, !capture.on, edgeBar == nil,
               let screen = inputWindow?.screen else { return }
-        capture.begin(park: globalPoint(parkingPlace(on: screen)))
+        let pointer = NSEvent.mouseLocation
+        capture.begin(park: pointerParkingPlace(on: screen, at: pointer))
         guard capture.on else { return }
         recordDesktop(.capture)
         windows.values.forEach { $0.view.overlay.show(true); $0.view.refreshCursor() }
@@ -976,6 +982,22 @@ final class App: NSObject, NSApplicationDelegate {
             return CGPoint(x: f.minX + left.width + (f.width - left.width - right.width) / 2, y: f.maxY - 1)
         }
         return CGPoint(x: f.maxX - 1, y: f.midY)
+    }
+
+    /// Where the Mac's hidden cursor waits while the guest has the pointer.
+    /// With Behave like the Mac it stays where the guest's cursor is placed:
+    /// moving it away would add that distance to the next motion event.
+    private func pointerParkingPlace(on screen: NSScreen, at pointer: CGPoint) -> CGPoint {
+        guard capture.macStyle,
+              let w = windows.values.first(where: { $0.frame.contains(pointer) }) else {
+            return globalPoint(parkingPlace(on: screen))
+        }
+        let picture = w.view.tiles.rect(in: w.view.bounds)
+        guard picture.width > 0, picture.height > 0 else { return globalPoint(parkingPlace(on: screen)) }
+        let p = w.view.convert(w.convertPoint(fromScreen: pointer), from: nil)
+        let at = CGPoint(x: min(max(p.x, picture.minX), picture.maxX),
+                         y: min(max(p.y, picture.minY), picture.maxY))
+        return globalPoint(w.convertPoint(toScreen: w.view.convert(at, to: nil)))
     }
 
     func globalPoint(_ p: CGPoint) -> CGPoint {
