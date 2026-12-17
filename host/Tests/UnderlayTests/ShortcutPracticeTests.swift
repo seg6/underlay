@@ -26,11 +26,13 @@ private let h = UInt16(kVK_ANSI_H)
     #expect(state.released)
 }
 
-@Test @MainActor func onboardingRunsOnceAndRequiresAccessBeforePractice() throws {
+@Test @MainActor func onboardingRunsOnceWithoutRequiringAccess() throws {
     let suite = "underlay-practice-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let model = LibraryModel()
+    model.readAccess = { RequiredAccess(keys: false, microphone: .notDetermined, camera: .notDetermined) }
+    model.refreshAccess()
     model.beginOnboarding(defaults: defaults)
     let session = try #require(model.practice)
     model.showSettings(.general)
@@ -40,9 +42,6 @@ private let h = UInt16(kVK_ANSI_H)
     session.state.update(ShortcutPractice.modifiers, key: h)
     model.finishPractice(session, success: true, defaults: defaults)
     #expect(model.practice === session)
-    model.readAccess = { RequiredAccess(keys: false, microphone: .authorized, camera: .authorized) }
-    model.refreshAccess()
-    #expect(!session.state.recognized)
     model.readAccess = { RequiredAccess(keys: true, microphone: .authorized, camera: .authorized) }
     model.refreshAccess()
     session.state.update(ShortcutPractice.modifiers, key: h)

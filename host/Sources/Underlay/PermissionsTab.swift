@@ -82,7 +82,7 @@ struct AccessSetup: View {
             Mark(size: 62)
             Text("Set up macOS access").accessibilityAddTraits(.isHeader)
                 .font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.text)
-            Text("Allow all three permissions to create or import a machine.")
+            Text("Allow these permissions if you want system shortcuts, microphone and camera sharing.")
                 .font(.system(size: 14)).foregroundStyle(Theme.text2)
             Card {
                 ForEach(Permissions.Privacy.allCases, id: \.self) { item in
@@ -117,7 +117,7 @@ struct PermissionsTab: View {
     var body: some View {
         SettingsPage {
             SettingsGroup("macOS access", note: model.access.granted ? nil :
-                "Allow all three permissions to create or import a machine.") {
+                "These permissions are optional for creating or importing a machine; allow them when you want the related features.") {
                 ForEach(Permissions.Privacy.allCases, id: \.self) { item in
                     LabeledContent {
                         AccessAction(item: item, status: model.access.status(item), refresh: model.refreshPermissions)

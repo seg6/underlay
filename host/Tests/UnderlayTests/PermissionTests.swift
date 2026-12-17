@@ -5,7 +5,7 @@ import Testing
 
 private let allowed = RequiredAccess(keys: true, microphone: .authorized, camera: .authorized)
 
-@Test @MainActor func firstRunRequiresEachGrantBeforeChoosingOrImportingLinux() {
+@Test @MainActor func creationDoesNotRequireAccessGrants() {
     let model = LibraryModel()
     model.stage([], selected: nil)
     var cases = [RequiredAccess(keys: false, microphone: .authorized, camera: .authorized)]
@@ -16,17 +16,20 @@ private let allowed = RequiredAccess(keys: true, microphone: .authorized, camera
     for missing in cases {
         model.readAccess = { missing }
         model.new(.debian)
-        #expect(!model.asking)
+        #expect(model.asking)
         #expect(model.missingAccess == missing)
-        model.new(image: URL(fileURLWithPath: "/tmp/example.img"))
-        #expect(model.draft.image == nil)
+        model.cancelNew()
+        let image = URL(fileURLWithPath: "/tmp/example.img")
+        model.new(image: image)
+        #expect(model.draft.image == image)
+        model.cancelNew()
     }
     model.readAccess = { allowed }
     model.new(.debian)
     #expect(model.missingAccess == nil && model.asking)
 }
 
-@Test @MainActor func revocationInterruptsCreationWithoutLosingTheDraft() {
+@Test @MainActor func revocationAlertsWithoutLosingTheDraft() {
     let model = LibraryModel()
     model.stage([], selected: nil)
     model.readAccess = { allowed }
@@ -35,21 +38,22 @@ private let allowed = RequiredAccess(keys: true, microphone: .authorized, camera
     model.readAccess = { RequiredAccess(keys: true, microphone: .denied, camera: .authorized) }
     model.refreshAccess()
     #expect(model.missingAccess?.microphone == .denied)
+    #expect(model.asking && model.draft.name == "alice" && model.draft.distro == .fedora)
     model.readAccess = { allowed }
     model.refreshAccess()
     #expect(model.missingAccess == nil && model.asking)
     #expect(model.draft.name == "alice" && model.draft.distro == .fedora)
 }
 
-@Test @MainActor func missingAccessNeverPowersOffTheGuestToCreateAnotherMachine() {
+@Test @MainActor func missingAccessDoesNotRedirectOrPowerOffTheGuest() {
     let model = LibraryModel()
     let machine = Machine(id: "test-active", name: "Arch")
     model.stage([machine], selected: machine.id, guest: machine.id, run: .running)
     model.readAccess = { RequiredAccess(keys: false, microphone: .authorized, camera: .authorized) }
     model.onReopen = { _, _ in Issue.record("Reopening would shut down the guest") }
     model.new()
-    #expect(model.pane == .settings && model.settingsTab == .permissions)
-    #expect(!model.asking && model.run == .running)
+    #expect(model.provisioning == .distribution && model.run == .running)
+    model.cancelNew()
     model.showMachine(.resources)
     #expect(model.pane == .machine && model.editor?.target.id == machine.id)
 }
@@ -83,13 +87,14 @@ private let allowed = RequiredAccess(keys: true, microphone: .authorized, camera
     #expect(model.draft.image == nil)
 }
 
-@Test @MainActor func newFromEmptySettingsRoutesBackToMissingAccess() {
+@Test @MainActor func newFromEmptySettingsOpensPickerWithoutAccess() {
     let model = LibraryModel()
     model.stage([], selected: nil)
     model.showSettings(.general)
     model.readAccess = { RequiredAccess(keys: true, microphone: .denied, camera: .authorized) }
     model.new()
-    #expect(!model.asking && model.settingsTab == .permissions)
+    #expect(model.provisioning == .distribution && model.settingsTab == .general)
+    model.cancelNew()
     model.readAccess = { allowed }
     model.new()
     #expect(model.provisioning == .distribution)

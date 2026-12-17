@@ -119,7 +119,9 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    // A missing grant blocks provisioning, never access to an existing disk.
+    // macOS grants are optional for provisioning: missing ones are surfaced
+    // as a warning in Settings and the sidebar, but never block creating or
+    // importing a machine.
     var readAccess: () -> RequiredAccess? = RequiredAccess.current
     @Published private(set) var missingAccess: RequiredAccess?
 
@@ -127,17 +129,12 @@ final class LibraryModel: ObservableObject {
         let now = readAccess()
         if let now { preferences.setAccess(now) }
         let missing = now.flatMap { $0.granted ? nil : $0 }
-        if missingAccess != missing {
-            if missing != nil, let practice, !practice.replay { practice.state = .init() }
-            missingAccess = missing
-        }
+        if missingAccess != missing { missingAccess = missing }
     }
 
     private func canCreate() -> Bool {
         refreshAccess()
-        guard missingAccess != nil else { return true }
-        if !asking, !machines.isEmpty || pane == .settings { showSettings(.permissions) }
-        return false
+        return true
     }
 
     @Published var machines: [Machine] = []
@@ -208,7 +205,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func finishPractice(_ session: ShortcutPractice, success: Bool, defaults: UserDefaults = .standard) {
-        guard practice === session, session.replay || (success && missingAccess == nil) else { return }
+        guard practice === session, session.replay || success else { return }
         if success {
             guard session.state.released else { return }
             if !staged { defaults.set(true, forKey: ShortcutPractice.preference) }
@@ -740,7 +737,7 @@ private struct LibraryView: View {
     }
 
     @ViewBuilder private var contents: some View {
-        if let practice = model.practice, practice.replay || model.missingAccess == nil {
+        if let practice = model.practice {
             ShortcutPracticePage(practice: practice, window: window) { success in
                 model.finishPractice(practice, success: success)
             }
@@ -753,11 +750,7 @@ private struct LibraryView: View {
         ZStack {
             Group {
                 if model.machines.isEmpty && model.pane == .machine {
-                    if let missing = model.missingAccess {
-                        AccessSetup(model: model, access: missing)
-                    } else {
-                        Welcome(model: model, window: window)
-                    }
+                    Welcome(model: model, window: window)
                 } else {
                     HStack(spacing: 0) {
                         Sidebar(model: model)
@@ -788,9 +781,7 @@ private struct LibraryView: View {
             }
             if model.asking {
                 Color(hex: 0x08090B).opacity(0.6).onTapGesture {}
-                if let missing = model.missingAccess {
-                    AccessSetup(model: model, access: missing)
-                } else if model.provisioning == .distribution {
+                if model.provisioning == .distribution {
                     Welcome(model: model, window: window).background(Theme.ink)
                 } else {
                     NewLinux(model: model)
