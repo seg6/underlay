@@ -290,6 +290,7 @@ final class LibraryModel: ObservableObject {
         guard !staged else { return }
         refreshAccess()
         Machines.prune(keeping: setup?.machine)
+        if !Config.previews { forgetPreviews() }
         reload()
         if let guest, current == nil {
             // Opened over a running guest: its machine is the current one.
@@ -305,10 +306,18 @@ final class LibraryModel: ObservableObject {
         let all = Machines.all.filter { $0.installed || $0.id == setup?.machine }
         // Not under a drag: the list then is in the order being made.
         if all != machines, dragging == nil { machines = all }
-        for m in all where previews[m.id] == nil {
-            if let image = NSImage(contentsOf: m.preview) { previews[m.id] = image }
+        if Config.previews {
+            for m in all where previews[m.id] == nil {
+                if let image = NSImage(contentsOf: m.preview) { previews[m.id] = image }
+            }
         }
         if let s = selected, !all.contains(where: { $0.id == s }) { select(all.first?.id) }
+    }
+
+    /// Screen previews are off: what was kept in memory and on disk goes.
+    func forgetPreviews() {
+        previews = [:]
+        for m in Machines.all { try? FileManager.default.removeItem(at: m.preview) }
     }
 
     /// A machine dragged in the list goes to `to`; the others close up.
@@ -1179,6 +1188,9 @@ private struct Overview: View {
                 } else {
                     ScreenPreview(image: frame, distro: machine.distro, dimmed: !mine)
                         .aspectRatio(1.6, contentMode: .fit).frame(maxHeight: 340)
+                    if !Config.previews {
+                        Note("Screen previews are off.")
+                    }
                     if let running = model.running {
                         Note("Starting \(machine.name) will shut down \(running.name).")
                     }

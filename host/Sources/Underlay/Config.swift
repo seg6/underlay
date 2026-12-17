@@ -93,6 +93,15 @@ enum Config {
         set { d.set(newValue, forKey: "openOnMac") }
     }
 
+    /// The library shows what each machine looked like when it last ran,
+    /// a picture of its screen kept in the machine's folder (preview.png).
+    /// Off: none are taken, and any kept are removed. On unless switched
+    /// off.
+    static var previews: Bool {
+        get { flag("previews", default: true) }
+        set { d.set(newValue, forKey: "previews") }
+    }
+
     /// Opening the app at login, which macOS keeps (System Settings,
     /// General, Login Items). Off unless switched on.
     static var startAtLogin: Bool {

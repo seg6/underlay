@@ -5,6 +5,7 @@ import SwiftUI
 final class AppPreferences: ObservableObject {
     private let d = UserDefaults.standard
     var onPrefs: () -> Void = {}
+    var onPreviews: () -> Void = {}
     var onHUD: () -> Void = {}
     var diagnostics: () -> Diagnostics? = { nil }
     var onLogs: () -> Void = {}
@@ -22,6 +23,13 @@ final class AppPreferences: ObservableObject {
     @Published var followTimeZone: Bool { didSet { d.set(followTimeZone, forKey: "followTimeZone"); onPrefs() } }
     @Published var followScrolling: Bool { didSet { d.set(followScrolling, forKey: "followScrolling"); onPrefs() } }
     @Published var edgeBar: Bool { didSet { d.set(edgeBar, forKey: "edgeBar") } }
+    @Published var previews: Bool {
+        didSet {
+            guard previews != Config.previews else { return }
+            Config.previews = previews
+            if !previews { onPreviews() }
+        }
+    }
     @Published var hud: Bool { didSet { d.set(hud, forKey: "hud"); onHUD() } }
     @Published var startAtLogin: Bool { didSet { if startAtLogin != Config.startAtLogin { Config.startAtLogin = startAtLogin } } }
 
@@ -40,6 +48,7 @@ final class AppPreferences: ObservableObject {
         followScrolling = flag("followScrolling", true)
         hud = d.bool(forKey: "hud")
         edgeBar = flag("edgeBar", true)
+        previews = Config.previews
         startAtLogin = Config.startAtLogin
     }
 
@@ -199,6 +208,10 @@ struct GeneralTab: View {
             SettingsGroup("All machines") {
                 Toggle("Use the Mac’s time zone", isOn: $model.followTimeZone)
                 Toggle("Match the Mac’s scroll direction", isOn: $model.followScrolling)
+                Toggle(isOn: $model.previews) {
+                    Text("Screen previews")
+                    Text("Keep a small picture of each Linux for the library. Off: none are taken or saved on the Mac.")
+                }
             }
             if Bundled.isBundle {
                 SettingsGroup("Terminal") {

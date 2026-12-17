@@ -229,6 +229,7 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
             l.model.state = { [weak self] in self?.guestState ?? (nil, .off) }
             let preferences = l.model.preferences
             preferences.onPrefs = { [weak self] in self?.prefs.resend() }
+            preferences.onPreviews = { [weak self] in self?.library?.model.forgetPreviews() }
             preferences.onHUD = { [weak self] in self.map { app in app.windows.keys.forEach { app.showHUD($0) } } }
             preferences.diagnostics = { [weak self] in self?.diagnostics() }
             preferences.onLogs = { [weak self] in self?.showLogs() }
@@ -300,12 +301,13 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
     }
 
     /// The first screen as it is now, for the library: shown there, and
-    /// kept with the machine for when it is off.
+    /// kept with the machine for when it is off. Nothing is taken or saved
+    /// when screen previews are off.
     func keepPicture(save: Bool = true) {
-        guard launched, options.bundled, vm?.isRunning == true, let display else { return }
+        guard Config.previews, launched, options.bundled, vm?.isRunning == true, let display else { return }
         let machine = Machines.current
         display.picture { [weak self] image in
-            guard let image else { return }
+            guard let image, Config.previews else { return }
             // Small: it is shown at a few hundred points.
             let scale = min(1, 1320 / CGFloat(image.width))
             let size = NSSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
@@ -315,11 +317,14 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
                 return true
             }
             self?.library?.model.previews[machine.id] = small
-            guard save else { return }
+            guard save, Config.previews else { return }
             DispatchQueue.global(qos: .utility).async {
+                guard Config.previews else { return }
                 guard let tiff = small.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                       let png = rep.representation(using: .png, properties: [:]) else { return }
                 try? png.write(to: machine.preview, options: .atomic)
+                // Off while this was being written: it does not stay.
+                if !Config.previews { try? FileManager.default.removeItem(at: machine.preview) }
             }
         }
     }
