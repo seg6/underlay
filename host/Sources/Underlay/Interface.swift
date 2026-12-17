@@ -137,14 +137,17 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
             library?.model.start()
             return
         }
-        NSApp.activate()
         if vm?.isRunning == true {
             let alert = NSAlert()
             alert.messageText = "Start \(m.name)?"
             alert.informativeText = "Save your work in \(Machines.current.name) first. Only one machine can run at a time."
             alert.addButton(withTitle: "Power Off and Start")
             alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            // Asked over the guest's screens, which are put away for it.
+            alertAboveGuest(alert)
+            guard holdingGuest({ alert.runModal() }) == .alertFirstButtonReturn else { return }
+        } else {
+            NSApp.activate()
         }
         open(machine: m, with: ["--start"])
     }
@@ -328,6 +331,9 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
     /// before the first launch, and return only to a desktop we covered.
     func libraryClosed() {
         guard launched else { return }
+        // A dialog of the Mac's has the screens: they come back once it is
+        // answered, not under it.
+        guard askingSystem == 0 else { return }
         guard away else {
             if options.windowed { installMainMenu(false) }
             return
@@ -369,7 +375,7 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
 
     /// Only an explicit return to Linux releases a guest pause.
     func goToLinux() {
-        guard launched, !options.background, !stopping,
+        guard launched, !options.background, !stopping, askingSystem == 0,
               NSApp.modalWindow == nil, library?.window.attachedSheet == nil else { return }
         if !options.windowed || windows.isEmpty {
             giveLinuxADisplay()
@@ -411,9 +417,133 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
         else { NSApp.activate(ignoringOtherApps: true) }
     }
 
+    /// An alert is shown above the guest's screens, which sit above the menu
+    /// bar's own level: at the usual level an alert is behind them, where it
+    /// cannot be clicked at all. AppKit puts an alert's window at the modal
+    /// panel's level when its modal session starts, below the guest's
+    /// screens, so the level is put back while the alert is up.
+    func alertAboveGuest(_ alert: NSAlert) {
+        let guest = windows.values.map(\.level).max() ?? .normal
+        let level = NSWindow.Level(rawValue: max(guest.rawValue + 1, NSWindow.Level.mainMenu.rawValue + 2))
+        alert.window.level = level
+        alert.window.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .stationary]
+        let keep = Timer(timeInterval: 0.05, repeats: true) { [weak alert] timer in
+            guard let alert else {
+                timer.invalidate()
+                return
+            }
+            if alert.window.isVisible, alert.window.level != level { alert.window.level = level }
+        }
+        RunLoop.main.add(keep, forMode: .common)
+    }
+
+    /// Steps out of Linux for something that has to be clicked: an alert of
+    /// the app's own, or a dialog of the Mac's such as an authorization.
+    /// Where Linux is what shows it stays on screen, where it is (above the
+    /// Mac's own windows), behind the dialog: an alert of the app's is
+    /// raised over it, and a prompt of the Mac's is drawn at its own level,
+    /// which is above everything. Asked from macOS, the guest's screens are
+    /// put away as they are for the library, so the dialog is on the Mac's
+    /// desktop and Linux does not cover it.
+    func holdGuestForDialog() {
+        guard !heldGuestForDialog, guestVisible, !options.windowed, !windows.isEmpty else { return }
+        heldGuestForDialog = true
+        // The guest's screens are what shows unless the app is hidden to macOS.
+        dialogFromLinux = !NSApp.isHidden
+        hideEscape()
+        hideEdgeBar()
+        windows.values.forEach { $0.view.input.releaseAll() }
+        releasePointer()
+        if !dialogFromLinux {
+            away = true
+            windows.values.forEach { $0.orderOut(nil) }
+            NSApp.presentationOptions = []
+            if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The person asked for macOS while a dialog was over Linux: the
+    /// guest's screens go from behind it and stay away when it is answered,
+    /// the dialog remaining where it is, on the Mac's desktop.
+    func hideGuestUnderDialog() {
+        guard heldGuestForDialog, dialogFromLinux else { return }
+        dialogFromLinux = false
+        away = true
+        windows.values.forEach { $0.orderOut(nil) }
+        NSApp.presentationOptions = []
+    }
+
+    /// Back into Linux, as it was, once that has been answered.
+    func releaseGuestAfterDialog() {
+        guard heldGuestForDialog else { return }
+        heldGuestForDialog = false
+        if dialogFromLinux {
+            // The guest's screens were left where they were; under the
+            // library if that is what took the screen meanwhile.
+            guard library?.isVisible != true else { return }
+            guard !stopping || vm?.isRunning == true else { return }
+            NSApp.presentationOptions = options.windowed ? [] : App.guestPresentation
+            windows.values.forEach { $0.orderFront(nil) }
+            windows.keys.forEach(reattachLinks)
+            windows.values.first { $0.screen == NSScreen.main }?.makeKey()
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        guard away else { return }
+        away = false
+        if library?.isVisible == true {
+            // The library took the screens while the dialog was up: they wait
+            // for it as they would have.
+            away = true
+            return
+        }
+        guard !stopping || vm?.isRunning == true else { return }
+        NSApp.presentationOptions = options.windowed ? [] : App.guestPresentation
+        // Asked from macOS: macOS keeps the front, and the guest's screens
+        // stay away until Linux is next asked for, not opened by a click on
+        // the dialog that was over the Mac's desktop.
+        NSApp.hide(nil)
+    }
+
+    /// Something that has the person's attention is up — an alert of the
+    /// app's own, or a prompt of the Mac's such as a fingerprint or an
+    /// authorization: the guest takes no input for as long as it is, and
+    /// asked from macOS its screens go too. Without this the app takes the
+    /// front back while the dialog is up, and the click meant for it lands
+    /// on Linux instead.
+    func beginAskingSystem() {
+        askingSystem += 1
+        capture.suspended = true
+        holdGuestForDialog()
+    }
+
+    /// One of those answered: back into Linux once the last of them is,
+    /// unless the dialog was the Mac's.
+    func endAskingSystem() {
+        askingSystem = max(0, askingSystem - 1)
+        guard askingSystem == 0 else { return }
+        capture.suspended = false
+        // Asked from macOS, the app stays hidden behind the dialog it put on
+        // the Mac's desktop; Linux shows when it is next asked for.
+        let linux = options.windowed || (!away && (heldGuestForDialog ? dialogFromLinux : true))
+        releaseGuestAfterDialog()
+        if linux { takeInput() }
+    }
+
+    /// Runs something that has the person's attention, for as long as it
+    /// takes and no longer: for a dialog of the app's own, which is answered
+    /// before it returns.
+    @discardableResult
+    func holdingGuest<T>(_ body: () -> T) -> T {
+        beginAskingSystem()
+        defer { endAskingSystem() }
+        return body()
+    }
+
     /// The guest's screens are in front again.
     func cameBack() {
-        guard guestVisible else { return }
+        guard guestVisible, askingSystem == 0 else { return }
         // Every one of them: unhiding is left to bring back only what it
         // remembers, and with several displays that has not been all.
         windows.values.forEach { $0.orderFront(nil) }
@@ -459,7 +589,7 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
     /// shows once all three have been held a moment with no key.
     func modifiers(_ flags: NSEvent.ModifierFlags) {
         let held = flags.isSuperset(of: [.control, .option, .command])
-        if held, escapeTimer == nil, escape == nil, guestVisible, NSApp.isActive {
+        if held, escapeTimer == nil, escape == nil, guestVisible, askingSystem == 0, NSApp.isActive {
             escapeTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
                 self?.escapeTimer = nil
                 self?.showEscape()

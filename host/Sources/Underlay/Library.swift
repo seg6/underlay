@@ -27,6 +27,7 @@ enum Ask {
             alert.accessoryView = input
             alert.window.initialFirstResponder = input
         }
+        (NSApp.delegate as? App)?.alertAboveGuest(alert)
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         return input.stringValue
     }
@@ -36,6 +37,7 @@ enum Ask {
         alert.alertStyle = .warning
         alert.messageText = what
         alert.informativeText = error.localizedDescription
+        (NSApp.delegate as? App)?.alertAboveGuest(alert)
         alert.runModal()
     }
 }

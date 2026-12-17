@@ -63,7 +63,10 @@ final class ScreenView: NSView {
     // Told also while another app is active (the tracking area below):
     // with a display of macOS's beside this one, the pointer coming over
     // is what makes the app active.
-    override func mouseEntered(with e: NSEvent) { onEntered?(convert(e.locationInWindow, from: nil)) }
+    override func mouseEntered(with e: NSEvent) {
+        guard !capture.suspended else { return }
+        onEntered?(convert(e.locationInWindow, from: nil))
+    }
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -135,6 +138,7 @@ final class ScreenView: NSView {
     }
 
     private func move(_ e: NSEvent) {
+        guard !capture.suspended else { return }
         if capture.on {
             // macOS can drop a cursor set while the app was coming to the
             // front, and the parked cursor never moves to ask again.
@@ -147,6 +151,7 @@ final class ScreenView: NSView {
     }
 
     private func button(_ e: NSEvent, down: Bool) {
+        guard !capture.suspended else { return }
         if capture.on {
             capture.button(e, down: down)
         } else {
@@ -155,9 +160,9 @@ final class ScreenView: NSView {
         }
     }
 
-    override func keyDown(with e: NSEvent) { input.key(e, down: true) }
-    override func keyUp(with e: NSEvent) { input.key(e, down: false) }
-    override func flagsChanged(with e: NSEvent) { input.flagsChanged(e) }
+    override func keyDown(with e: NSEvent) { if !capture.suspended { input.key(e, down: true) } }
+    override func keyUp(with e: NSEvent) { if !capture.suspended { input.key(e, down: false) } }
+    override func flagsChanged(with e: NSEvent) { if !capture.suspended { input.flagsChanged(e) } }
     override func mouseMoved(with e: NSEvent) { move(e) }
     override func mouseDragged(with e: NSEvent) { move(e) }
     override func rightMouseDragged(with e: NSEvent) { move(e) }
@@ -169,17 +174,19 @@ final class ScreenView: NSView {
     override func otherMouseDown(with e: NSEvent) { button(e, down: true) }
     override func otherMouseUp(with e: NSEvent) { button(e, down: false) }
     override func scrollWheel(with e: NSEvent) {
+        guard !capture.suspended else { return }
         if capture.on { capture.scroll(e) } else { input.scroll(e) }
     }
 
-    override func touchesBegan(with e: NSEvent) { if capture.on { capture.touches(e, in: self) } }
-    override func touchesMoved(with e: NSEvent) { if capture.on { capture.touches(e, in: self) } }
-    override func touchesEnded(with e: NSEvent) { if capture.on { capture.touches(e, in: self) } }
-    override func touchesCancelled(with e: NSEvent) { if capture.on { capture.touches(e, in: self) } }
-    override func pressureChange(with e: NSEvent) { if capture.on { capture.pressure(e) } }
+    override func touchesBegan(with e: NSEvent) { if !capture.suspended, capture.on { capture.touches(e, in: self) } }
+    override func touchesMoved(with e: NSEvent) { if !capture.suspended, capture.on { capture.touches(e, in: self) } }
+    override func touchesEnded(with e: NSEvent) { if !capture.suspended, capture.on { capture.touches(e, in: self) } }
+    override func touchesCancelled(with e: NSEvent) { if !capture.suspended, capture.on { capture.touches(e, in: self) } }
+    override func pressureChange(with e: NSEvent) { if !capture.suspended, capture.on { capture.pressure(e) } }
 
     // Key equivalents (Cmd+…) belong to the guest, not to a menu.
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        guard !capture.suspended else { return true }
         input.key(e, down: true)
         return true
     }

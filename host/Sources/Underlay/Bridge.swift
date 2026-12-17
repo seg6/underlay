@@ -385,6 +385,10 @@ final class Touch: ObservableObject {
         holding = true
     }
 
+    /// The app, for the guest's screens to be put away while a prompt of the
+    /// Mac's is up (App.holdGuestForDialog).
+    private var app: App? { NSApp.delegate as? App }
+
     private func show(_ f: [String]) {
         let id = f[0]
         let no = { Bridge.post("touch-result", [id, "no"]) }
@@ -398,6 +402,9 @@ final class Touch: ObservableObject {
         let service = Touch.word(f[1]), user = Touch.word(f[2])
         guard !service.isEmpty, !user.isEmpty else { return no() }
         current = (id, context)
+        // The Mac's prompt, up until it is answered: the guest's screens stay
+        // out of the way for as long as it is, or the prompt is behind them.
+        app?.beginAskingSystem()
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                localizedReason: f.count > 4 ? "unlock Linux for \(user)" : "approve \(service) for \(user) in Linux") { [weak self] ok, _ in
             DispatchQueue.main.async {
@@ -405,6 +412,7 @@ final class Touch: ObservableObject {
                 Bridge.post("touch-result", [id, ok ? "ok" : "no"])
                 // The prompt took the keyboard; Linux has it back.
                 NSApp.activate(ignoringOtherApps: true)
+                (NSApp.delegate as? App)?.endAskingSystem()
             }
         }
     }

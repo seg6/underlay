@@ -426,6 +426,9 @@ final class PointerCapture {
     let mouse: MouseInput
     private(set) var on = false
     private var hidden = false
+    /// A dialog of the app's or the Mac's is up: the guest takes no input
+    /// from the Mac's keyboard or pointer until it is answered.
+    var suspended = false
 
     func dragging(_ type: NSEvent.EventType, buttons: Int) -> Bool {
         type == .leftMouseDragged || type == .rightMouseDragged || type == .otherMouseDragged

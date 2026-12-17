@@ -121,6 +121,20 @@ final class DiskLock {
     private weak var dialog: NSWindow?
     private static let service = "io.github.seg6.underlay.disk"
 
+    /// What is asked here is asked over the guest's screens, which are above
+    /// the menu bar's own level, and the Mac's prompts cannot be raised over
+    /// them: without these the box is behind them, where it cannot be typed
+    /// into, and the app takes the front back mid-answer.
+    private var app: App? { NSApp.delegate as? App }
+
+    /// Runs an alert of the app's own with the guest's screens out of the way
+    /// while it is up, it being answered before this returns.
+    @discardableResult
+    private func asking<T>(_ body: () -> T) -> T {
+        guard let app else { return body() }
+        return app.holdingGuest(body)
+    }
+
     private static func query(_ volume: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: volume]
     }
@@ -159,7 +173,8 @@ final class DiskLock {
             let alert = NSAlert()
             alert.messageText = "Couldn’t save the disk key"
             alert.informativeText = "Your disk is encrypted. Use your disk passphrase at the next start."
-            alert.runModal()
+            app?.alertAboveGuest(alert)
+            asking { alert.runModal() }
         }
     }
 
@@ -198,8 +213,15 @@ final class DiskLock {
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return done(.recover) }
         self.context = context
         NSApp.activate(ignoringOtherApps: true)
+        // The Mac's own prompt, up until it is answered: the guest's screens
+        // stay out of the way for as long as it is, and no longer.
+        app?.beginAskingSystem()
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "unlock the Linux disk") { [weak self] ok, error in
             DispatchQueue.main.async {
+                // The box for the passphrase, should this have taken no, comes
+                // up under this hold, and the guest goes back once it is
+                // answered rather than between the two.
+                defer { (NSApp.delegate as? App)?.endAskingSystem() }
                 guard let self, self.context === context else { return }
                 self.context = nil
                 done(.outcome(success: ok, error: (error as? LAError)?.code))
@@ -227,8 +249,11 @@ final class DiskLock {
         }
         alert.window.initialFirstResponder = field
         dialog = alert.window
+        app?.alertAboveGuest(alert)
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn, unlock.isEnabled else { return nil }
-        return Data(field.stringValue.utf8)
+        return asking {
+            guard alert.runModal() == .alertFirstButtonReturn, unlock.isEnabled else { return nil }
+            return Data(field.stringValue.utf8)
+        }
     }
 }

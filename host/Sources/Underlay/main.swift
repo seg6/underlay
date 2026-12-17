@@ -170,6 +170,17 @@ final class App: NSObject, NSApplicationDelegate {
     var flipKey: HotKey?
     /// The guest's screens are put away for the settings window.
     var away = false
+    /// And for an alert of the app's own, or a dialog of the Mac's, while
+    /// which the guest's screens make way for it (see holdGuestForDialog).
+    var heldGuestForDialog = false
+    /// Whether Linux was in front when that was opened: it then stays on
+    /// screen behind the dialog rather than the Mac's desktop showing.
+    var dialogFromLinux = false
+    /// How many dialogs of the Mac's are up and waiting for the user, a
+    /// fingerprint or an authorization among them. While one is, the guest's
+    /// screens stay out of the way and the app does not make itself active
+    /// again, or the dialog cannot be clicked.
+    var askingSystem = 0
     var settingsFromLinux = false
     // Closing a guest window or suspending hides the desktop independently
     // of whether the library is open. App activation alone must not undo it.
@@ -634,7 +645,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     var canChangePresentation: Bool {
         launched && !options.background && guestVisible && !stopping && !restarting &&
-            !changingPresentation && !windows.isEmpty && NSApp.modalWindow == nil &&
+            !changingPresentation && askingSystem == 0 && !windows.isEmpty && NSApp.modalWindow == nil &&
             library?.window.attachedSheet == nil && !windows.values.contains { $0.attachedSheet != nil }
     }
 
@@ -860,7 +871,7 @@ final class App: NSObject, NSApplicationDelegate {
     /// Linux takes it there, and the keys with it.
     func enterFromMac(_ w: ScreenWindow, at point: NSPoint) {
         guard mixed, !options.windowed, guestVisible, !NSApp.isHidden, !NSApp.isActive, !capture.on,
-              vm?.isRunning == true else { return }
+              askingSystem == 0, vm?.isRunning == true else { return }
         NSLog("Underlay: the pointer comes over to Linux")
         // The guest's cursor to where the Mac's came in, by the absolute
         // pointer; the touchpad carries on from there.
@@ -876,6 +887,8 @@ final class App: NSObject, NSApplicationDelegate {
     /// picture does.
     func takeInput() {
         guard guestVisible, !windows.isEmpty, !NSApp.isHidden, !options.background else { return }
+        // The Mac's own dialog has the keys while it is up.
+        guard askingSystem == 0 else { return }
         // Not from under a window of the app's own that has them (an alert).
         if NSApp.keyWindow == nil, NSApp.modalWindow == nil {
             (windows.values.first { $0.screen == NSScreen.main } ?? windows.values.first)?.makeKeyAndOrderFront(nil)
@@ -923,7 +936,7 @@ final class App: NSObject, NSApplicationDelegate {
     func takePointer() {
         // Not while the settings show: the pointer is macOS's then, whatever
         // else (a change of screens, the menu bar coming back) asks.
-        guard !options.windowed, !options.background, !capture.on, edgeBar == nil,
+        guard !options.windowed, !options.background, askingSystem == 0, !capture.on, edgeBar == nil,
               let screen = inputWindow?.screen else { return }
         capture.begin(park: globalPoint(parkingPlace(on: screen)))
         guard capture.on else { return }
@@ -1043,7 +1056,9 @@ final class App: NSObject, NSApplicationDelegate {
         showHUD(slot)
         // Not while on macOS: showing a window would bring the app back.
         // Coming back to Linux shows every one of them.
-        if guestVisible, !NSApp.isHidden { win.makeKeyAndOrderFront(nil) }
+        // Nor while a dialog has the keys: the screen is shown, under it,
+        // once that is answered.
+        if guestVisible, !NSApp.isHidden, !heldGuestForDialog { win.makeKeyAndOrderFront(nil) }
     }
 
     /// The stutter figures over a screen, as the "hud" default says.
@@ -1071,6 +1086,13 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     func switchDesktop() {
+        // A dialog is up over Linux: the chord puts Linux away behind it,
+        // and leaves the dialog where it is to be answered from the Mac's
+        // desktop.
+        if askingSystem > 0, heldGuestForDialog, dialogFromLinux {
+            hideGuestUnderDialog()
+            return
+        }
         let showing = windows.values.contains { $0.presentedOnCurrentDesktop }
         if guestVisible, showing, !NSApp.isHidden, NSApp.isActive || mixed {
             hideEscape()
@@ -1214,11 +1236,14 @@ final class App: NSObject, NSApplicationDelegate {
         if let other {
             other.activate()
         } else {
-            NSApp.activate()
             let alert = NSAlert()
             alert.messageText = "This machine is already running"
             alert.informativeText = "Another program is using its disk. Quit that program, then open Underlay again."
-            alert.runModal()
+            alertAboveGuest(alert)
+            holdingGuest {
+                NSApp.activate()
+                alert.runModal()
+            }
         }
         vmGone()
     }
@@ -1253,8 +1278,13 @@ final class App: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Start Again")
         alert.addButton(withTitle: "Quit")
         if options.bundled { alert.addButton(withTitle: "Show Logs") }
-        NSApp.activate()
-        switch alert.runModal() {
+        alertAboveGuest(alert)
+        // The guest is gone but its screens are still over the Mac's: put
+        // them away for the alert, which is answered before this returns.
+        switch holdingGuest({
+            NSApp.activate()
+            return alert.runModal()
+        }) {
         case .alertFirstButtonReturn:
             if !options.windowed, guestVisible { NSApp.presentationOptions = App.guestPresentation }
             reboot()

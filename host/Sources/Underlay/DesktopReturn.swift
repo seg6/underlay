@@ -36,6 +36,10 @@ extension App {
     private func checkReturn(_ id: UUID, step: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + (step == 0 ? 0.4 : 0.8)) { [weak self] in
             guard let self else { return }
+            guard self.askingSystem == 0, !self.heldGuestForDialog else {
+                self.desktopReturn.cancel()
+                return
+            }
             let eligible = self.canChangePresentation && NSApp.isActive && !NSApp.isHidden &&
                 self.library?.isVisible != true && !self.windows.values.contains { $0.isMiniaturized } &&
                 (NSApp.keyWindow == nil || NSApp.keyWindow is ScreenWindow)
