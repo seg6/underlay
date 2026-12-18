@@ -14,6 +14,9 @@ pub const KRUN_FREE_PAGE_REPORTING_MODE_REPLACE: u32 = 1;
 
 pub const KERNEL_FORMAT_RAW: u32 = 0;
 
+pub const KRUN_DISK_FORMAT_RAW: u32 = 0;
+pub const KRUN_DISK_FORMAT_QCOW2: u32 = 1;
+
 pub const NET_FLAG_VFKIT: u32 = 1 << 0;
 pub const COMPAT_NET_FEATURES: u32 =
     (1 << 0) | (1 << 1) | (1 << 7) | (1 << 8) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 14);
@@ -198,6 +201,7 @@ unsafe extern "C" {
         events_size: usize,
     ) -> i32;
     pub fn krun_add_disk(ctx: u32, id: *const c_char, path: *const c_char, read_only: bool) -> i32;
+    pub fn krun_add_disk2(ctx: u32, id: *const c_char, path: *const c_char, format: u32, read_only: bool) -> i32;
     pub fn krun_add_vsock_port(ctx: u32, port: u32, path: *const c_char) -> i32;
     pub fn krun_add_vsock_port2(ctx: u32, port: u32, path: *const c_char, listen: bool) -> i32;
     pub fn krun_set_snd_device(ctx: u32, enable: bool) -> i32;

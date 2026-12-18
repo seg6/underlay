@@ -67,6 +67,19 @@ enum Config {
         }
     }
 
+    /// underlayd's arguments for the attached disk images that still
+    /// exist. One that is gone is left out, as a folder is: Linux starts
+    /// without it.
+    static var diskArguments: [String] {
+        Machines.current.attachedDisks.prefix(AttachedDisk.limit).flatMap { d -> [String] in
+            guard d.exists else {
+                NSLog("Underlay: disk image %@ is gone; not attached", d.path)
+                return []
+            }
+            return d.argument
+        }
+    }
+
     /// What the Mac copies goes to the guest, and the other way. The older
     /// "clipboard" switch turns both off.
     static var clipboardToLinux: Bool {

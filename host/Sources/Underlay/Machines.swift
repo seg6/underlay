@@ -5,6 +5,8 @@
 //                                                            disk size, shared
 //                                                            folders
 //   Application Support/Underlay/machines/ID/disk.img       its disk
+//   Application Support/Underlay/machines/ID/disks/         disk images made
+//                                                            for it (Disks.swift)
 //
 // One runs at a time: the one the defaults name ("machine"), which the
 // settings window and the menu bar change. Changing it shuts the running
@@ -32,6 +34,12 @@ struct Machine: Codable, Equatable, Identifiable {
     var effectiveMemoryMiB: Int { memoryMiB > 0 ? memoryMiB : Int(ProcessInfo.processInfo.physicalMemory / 2 / (1 << 20)) }
     var effectiveDiskGB: Int { diskGiB > 0 ? diskGiB : 128 }
     var shares: [SharedFolder] = []
+    /// Disk images besides its own (Disks.swift); nil for none.
+    var disks: [AttachedDisk]?
+    var attachedDisks: [AttachedDisk] {
+        get { disks ?? [] }
+        set { disks = newValue.isEmpty ? nil : newValue }
+    }
     var created = Date()
     /// Which distribution, as Distro names them or as the system on an
     /// imported disk names itself; none is Arch, as every machine was
@@ -94,6 +102,16 @@ struct Machine: Codable, Equatable, Identifiable {
         var st = stat()
         guard stat(disk.path, &st) == 0 else { return 0 }
         return UInt64(st.st_blocks) * 512
+    }
+
+    /// Where the app puts the disk images it makes for this machine.
+    var diskFolder: URL { folder.appendingPathComponent("disks") }
+
+    /// The path of `url` inside the machine's folder, if it is in it.
+    func ownFile(_ url: URL) -> String? {
+        let base = folder.standardizedFileURL.path + "/"
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix(base) ? String(path.dropFirst(base.count)) : nil
     }
 
     /// The screen as it last was, kept for the library.
@@ -302,6 +320,19 @@ enum Machines {
         do {
             // The clone needs its boot arguments and volume UUID, too.
             if src.installed { try fm.copyItem(at: src.disk, to: m.disk) }
+            // Images made for the machine are its own and copied with it;
+            // others stay shared, and only one machine at a time can use
+            // one (underlayd locks it).
+            let folder = m.folder
+            m.attachedDisks = try src.attachedDisks.map { d in
+                guard let inside = src.ownFile(d.url), fm.fileExists(atPath: d.path) else { return d }
+                let copy = folder.appendingPathComponent(inside)
+                try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: d.url, to: copy)
+                var d = d
+                d.path = copy.path
+                return d
+            }
             try encoder.encode(m).write(to: file(m.id), options: .atomic)
         } catch {
             try? fm.removeItem(at: m.folder)
