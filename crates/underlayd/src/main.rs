@@ -45,6 +45,14 @@ struct Args {
     /// Root disk image.
     #[arg(long)]
     disk: PathBuf,
+    /// Another disk, after the root disk (/dev/vdb onwards):
+    /// NAME=FORMAT:PATH, FORMAT raw or qcow2. NAME is the device's serial,
+    /// so the guest has it at /dev/disk/by-id/virtio-NAME.
+    #[arg(long = "data-disk", value_name = "NAME=FORMAT:PATH")]
+    data_disks: Vec<DataDisk>,
+    /// Another disk the guest cannot write: NAME=FORMAT:PATH.
+    #[arg(long = "data-disk-ro", value_name = "NAME=FORMAT:PATH")]
+    data_disks_ro: Vec<DataDisk>,
     #[arg(long, default_value_t = 6)]
     cpus: u8,
     /// Guest memory in MiB.
@@ -155,6 +163,63 @@ struct Args {
     pace: Pace,
 }
 
+/// The most data disks a guest gets, besides its root disk.
+const MAX_DATA_DISKS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DataDisk {
+    name: String,
+    format: u32,
+    path: PathBuf,
+}
+
+impl std::str::FromStr for DataDisk {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let bad = || format!("{s:?} is not NAME=FORMAT:PATH");
+        let (name, rest) = s.split_once('=').ok_or_else(bad)?;
+        let (format, path) = rest.split_once(':').ok_or_else(bad)?;
+        // virtio-blk serials are 20 bytes, and "root" is the root disk's.
+        let ok = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if name.is_empty() || name.len() > 20 || !name.chars().all(ok) || name.eq_ignore_ascii_case("root") {
+            return Err(format!(
+                "{name:?}: a disk's name is 1 to 20 letters, digits, - or _, and not \"root\""
+            ));
+        }
+        let format = match format {
+            "raw" => krun::KRUN_DISK_FORMAT_RAW,
+            "qcow2" => krun::KRUN_DISK_FORMAT_QCOW2,
+            _ => return Err(format!("{format:?}: a disk's format is raw or qcow2")),
+        };
+        if path.is_empty() {
+            return Err(bad());
+        }
+        Ok(DataDisk {
+            name: name.to_owned(),
+            format,
+            path: PathBuf::from(path),
+        })
+    }
+}
+
+/// The data disks in the order the guest gets them, read-write ones
+/// first; each name once.
+fn data_disks(args: &Args) -> Result<Vec<(&DataDisk, bool)>> {
+    let all: Vec<_> = (args.data_disks.iter().map(|d| (d, false)))
+        .chain(args.data_disks_ro.iter().map(|d| (d, true)))
+        .collect();
+    if all.len() > MAX_DATA_DISKS {
+        bail!("at most {MAX_DATA_DISKS} data disks");
+    }
+    let mut names = std::collections::HashSet::new();
+    for (d, _) in &all {
+        if !names.insert(d.name.to_ascii_lowercase()) {
+            bail!("two data disks are named {:?}", d.name);
+        }
+    }
+    Ok(all)
+}
+
 #[derive(Clone, Copy)]
 struct DisplayMode {
     width: u32,
@@ -210,19 +275,39 @@ fn cstr(p: &Path) -> Result<CString> {
 /// opens the image itself; the lock is on a descriptor of our own, which
 /// is never closed.
 fn lock_disk(path: &Path) -> Result<()> {
+    match try_lock(path, libc::LOCK_EX) {
+        Err(e) if e.downcast_ref::<std::io::Error>().and_then(|e| e.raw_os_error()) == Some(libc::EWOULDBLOCK) => {
+            eprintln!("Error: {} is in use by another VM", path.display());
+            std::process::exit(underlay_proto::DISK_IN_USE_EXIT_CODE.into());
+        }
+        r => r,
+    }
+}
+
+/// As `lock_disk`, for a data disk: VMs that only read one may share it,
+/// one that writes it has it alone. Its root disk, too, is not a data
+/// disk's (flock's locks are a descriptor's, not the process's).
+fn lock_data_disk(path: &Path, read_only: bool) -> Result<()> {
+    try_lock(path, if read_only { libc::LOCK_SH } else { libc::LOCK_EX }).map_err(|e| {
+        match e.downcast_ref::<std::io::Error>().and_then(|e| e.raw_os_error()) {
+            Some(libc::EWOULDBLOCK) => anyhow::anyhow!(
+                "{} is in use by another virtual machine. Shut it down, or detach the disk in Resources.",
+                path.display()
+            ),
+            _ => e,
+        }
+    })
+}
+
+fn try_lock(path: &Path, how: libc::c_int) -> Result<()> {
     use std::os::fd::AsRawFd;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .open(path)
         .with_context(|| format!("opening {}", path.display()))?;
     // SAFETY: flock on a descriptor we own.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-            eprintln!("Error: {} is in use by another VM", path.display());
-            std::process::exit(underlay_proto::DISK_IN_USE_EXIT_CODE.into());
-        }
-        return Err(e).with_context(|| format!("locking {}", path.display()));
+    if unsafe { libc::flock(file.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
     }
     std::mem::forget(file);
     Ok(())
@@ -237,6 +322,7 @@ fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = Args::parse();
     let shares = shares::parse(&args.shares, &args.shares_ro)?;
+    let extra = data_disks(&args)?;
     if args.displays.len() > underlay_proto::MAX_SCANOUTS as usize {
         bail!("at most {} displays", underlay_proto::MAX_SCANOUTS);
     }
@@ -355,6 +441,21 @@ fn main() -> Result<()> {
             krun::krun_add_disk(ctx, c"root".as_ptr(), disk.as_ptr(), false),
         )?
     };
+    // After the root disk, so it stays /dev/vda. The format is the app's
+    // word, never probed: see krun_add_disk2's security note.
+    for (d, read_only) in extra {
+        lock_data_disk(&d.path, read_only)?;
+        let (name, path) = (CString::new(d.name.as_str())?, cstr(&d.path)?);
+        // SAFETY: libkrun copies both strings.
+        unsafe {
+            k(
+                "krun_add_disk2",
+                krun::krun_add_disk2(ctx, name.as_ptr(), path.as_ptr(), d.format, read_only),
+            )?
+        };
+        let access = if read_only { "read-only" } else { "read-write" };
+        log::info!("disk {} ({access}): {}", d.name, d.path.display());
+    }
     if let Some(socket) = &args.bridge_socket {
         lan::attach(ctx, socket, &args.disk)?;
     }
@@ -550,5 +651,50 @@ mod boot_tests {
         assert!(error.to_string().contains("--kernel"));
         let direct = Args::try_parse_from(args.into_iter().chain(["--kernel", "Image"])).unwrap();
         assert!(direct.nested);
+    }
+
+    #[test]
+    fn data_disks_name_format_and_path() {
+        let base = ["underlayd", "--kernel", "Image", "--disk", "disk.img"];
+        let parse = |more: &[&str]| Args::try_parse_from(base.iter().chain(more.iter()));
+        let a = parse(&[
+            "--data-disk",
+            "data=qcow2:/Volumes/A B/x=y:z.qcow2",
+            "--data-disk-ro",
+            "iso_1=raw:/tmp/r.img",
+        ])
+        .unwrap();
+        let all = data_disks(&a).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].0.name, "data");
+        assert_eq!(all[0].0.format, krun::KRUN_DISK_FORMAT_QCOW2);
+        assert_eq!(all[0].0.path, PathBuf::from("/Volumes/A B/x=y:z.qcow2"));
+        assert!(!all[0].1);
+        assert_eq!(all[1].0.format, krun::KRUN_DISK_FORMAT_RAW);
+        assert!(all[1].1);
+
+        for bad in ["root=raw:/x", "=raw:/x", "a b=raw:/x", "x=vmdk:/x", "x=raw:", "x:raw=/x", "abcdefghijklmnopqrstu=raw:/x"] {
+            assert!(parse(&["--data-disk", bad]).is_err(), "{bad}");
+        }
+        let twice = parse(&["--data-disk", "d=raw:/a", "--data-disk-ro", "D=raw:/b"]).unwrap();
+        assert!(data_disks(&twice).is_err());
+        let many: Vec<String> = (0..=MAX_DATA_DISKS).map(|i| format!("d{i}=raw:/d{i}")).collect();
+        let many: Vec<&str> = many.iter().flat_map(|d| ["--data-disk", d.as_str()]).collect();
+        assert!(data_disks(&parse(&many).unwrap()).is_err());
+    }
+
+    #[test]
+    fn read_only_data_disks_share_a_lock() {
+        let dir = std::env::temp_dir().join(format!("underlayd-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (shared, alone) = (dir.join("shared.img"), dir.join("alone.img"));
+        std::fs::write(&shared, [0u8; 512]).unwrap();
+        std::fs::write(&alone, [0u8; 512]).unwrap();
+        lock_data_disk(&shared, true).unwrap();
+        lock_data_disk(&shared, true).unwrap();
+        assert!(lock_data_disk(&shared, false).unwrap_err().to_string().contains("in use"));
+        lock_data_disk(&alone, false).unwrap();
+        assert!(lock_data_disk(&alone, true).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

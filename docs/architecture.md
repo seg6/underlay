@@ -107,6 +107,31 @@ New Arch machines use ext4 on the entire sparse disk. Other images keep
 their existing partition layout. When the Mac enlarges the disk, the kit
 grows the last partition if necessary and extends the root filesystem.
 
+### Additional disks
+
+**Resources → Additional disks** attaches up to eight more disk images
+to a machine. **New Disk…** writes an empty qcow2 image (version 3, 64 KiB
+clusters) in the machine's `disks` folder or wherever the user saves
+it. **Add Existing…** takes a qcow2 or raw image already on the Mac.
+The app checks the image once, when it is attached. It refuses a qcow2
+image that refers to another file (a backing file or an external data
+file) or is encrypted. It stores the image's format in `machine.json`
+and passes it to `underlayd` explicitly at each boot
+(`--data-disk NAME=FORMAT:PATH`, or `--data-disk-ro`). The image is never
+probed again. A guest could rewrite a raw image as a qcow2 header that
+names a file on the Mac, so libkrun is never asked to guess
+(see `krun_add_disk2`).
+
+`underlayd` adds each disk after the root disk, so Linux sees them as
+`/dev/vdb` onwards. Each disk's name is its virtio serial, so its stable
+path is `/dev/disk/by-id/virtio-NAME`. Nothing in the guest partitions
+or mounts these disks. Before attaching each disk, `underlayd` locks
+the image: shared for a read-only disk, exclusive for a writable one. Two
+machines can therefore share an image only if both use it read-only.
+Snapshots cover the machine's own disk only. A duplicated machine gets
+copies of the images in its folder and shares any others. Deleting a
+machine deletes the images in its folder and keeps the others.
+
 ## Display
 
 Each display assigned to Linux gets a virtio-gpu scanout. The app opens
@@ -653,6 +678,7 @@ leaves the previous version marker in place so the next boot retries.
 |---|---|
 | `~/Library/Application Support/Underlay/machines/ID/disk.img` | A machine's disk |
 | `~/Library/Application Support/Underlay/machines/ID/machine.json` | A machine's settings |
+| `~/Library/Application Support/Underlay/machines/ID/disks/` | Additional disk images made for a machine |
 | `~/Library/Application Support/Underlay/base-DISTRO.img` | The base image that new machines are cloned from |
 | `~/Library/Logs/Underlay/underlayd.log` | The VMM's log |
 | `~/Library/Logs/Underlay/console.log` | The guest's serial console |

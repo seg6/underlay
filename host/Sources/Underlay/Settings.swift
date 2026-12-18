@@ -4,6 +4,7 @@
 // in, the keys and permissions, the logs) under Settings.
 import AppKit
 import Hypervisor
+import UniformTypeIdentifiers
 import SwiftUI
 
 /// What the guest was started with, to say when a change waits for a restart.
@@ -14,6 +15,7 @@ struct MachineSettings: Equatable {
     var nested = Machines.current.startNested
     var bridgeInterface = Machines.current.bridgeInterface
     var shares = Machines.current.shares
+    var disks = Machines.current.attachedDisks
     var forwardPorts = Config.forwardPorts
     var openOnMac = Config.openOnMac
     var appIDs = MacApps.ids
@@ -42,6 +44,7 @@ final class SettingsModel: ObservableObject {
             if target.shares == shares { liveShares?.update(shares) }
         }
     }
+    @Published var disks: [AttachedDisk] { didSet { edit { $0.attachedDisks = disks } } }
     @Published var diskUsed: UInt64
     /// What the running guest has; nil when none runs.
     @Published var booted: MachineSettings?
@@ -97,6 +100,7 @@ final class SettingsModel: ObservableObject {
             bridgeInterface = target.bridgeInterface
             nested = target.startNested
             shares = target.shares
+            disks = target.attachedDisks
             restoring = false
             DispatchQueue.main.async { Ask.failed("Couldn’t save machine settings", error) }
         }
@@ -117,11 +121,13 @@ final class SettingsModel: ObservableObject {
         bridgeInterface = target.bridgeInterface
         nested = target.startNested
         shares = target.shares
+        disks = target.attachedDisks
     }
 
     var machine: MachineSettings {
         MachineSettings(cpus: Int(cpus), memoryMiB: Int(memoryGB) * 1024, diskBytes: UInt64(diskGB) << 30,
-                        nested: nested, bridgeInterface: bridgeInterface, shares: shares, forwardPorts: Config.forwardPorts,
+                        nested: nested, bridgeInterface: bridgeInterface, shares: shares, disks: disks,
+                        forwardPorts: Config.forwardPorts,
                         openOnMac: Config.openOnMac, appIDs: MacApps.ids)
     }
 
@@ -130,7 +136,8 @@ final class SettingsModel: ObservableObject {
         let next = machine
         var sections = [String]()
         if running.cpus != next.cpus || running.memoryMiB != next.memoryMiB || running.diskBytes != next.diskBytes
-            || running.nested != next.nested || running.bridgeInterface != next.bridgeInterface {
+            || running.nested != next.nested || running.bridgeInterface != next.bridgeInterface
+            || running.disks != next.disks {
             sections.append(LibraryModel.Tab.resources.title)
         }
         if running.shares != next.shares, liveShares?.pending == nil {
@@ -167,6 +174,128 @@ final class SettingsModel: ObservableObject {
             self.shares = SharedFolder.adding(panel.urls, to: self.shares)
         }
         if let window { panel.beginSheetModal(for: window, completionHandler: add) } else { add(panel.runModal()) }
+    }
+
+    var canAddDisk: Bool { disks.count < AttachedDisk.limit }
+
+    /// Why `url` can't be one of this machine's disks, if it can't: it is
+    /// a machine's own disk, or already this one's.
+    func diskConflict(_ url: URL) -> String? {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let same = { (other: URL) in other.standardizedFileURL.resolvingSymlinksInPath().path == path }
+        if let owner = Machines.all.first(where: { same($0.disk) }) ?? (same(target.disk) ? target : nil) {
+            return "It is the disk of \(owner.name)."
+        }
+        if disks.contains(where: { same($0.url) }) { return "It is already attached." }
+        return nil
+    }
+
+    /// Attaches images that are on the Mac already.
+    func addDisk(in window: NSWindow?) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.treatsFilePackagesAsDirectories = true
+        panel.prompt = "Attach"
+        panel.message = "Choose qcow2 or raw disk images. Linux can read and change them."
+        let add = { [weak self] (r: NSApplication.ModalResponse) in
+            guard r == .OK, let self else { return }
+            for url in panel.urls {
+                guard self.canAddDisk else {
+                    Ask.failed("Couldn’t attach \(url.lastPathComponent)", DiskError("A machine can have up to \(AttachedDisk.limit) additional disks."))
+                    break
+                }
+                if let conflict = self.diskConflict(url) {
+                    Ask.failed("Couldn’t attach \(url.lastPathComponent)", DiskError(conflict))
+                    continue
+                }
+                do {
+                    let info = try DiskImage.inspect(url)
+                    self.attach(url, format: info.format)
+                } catch {
+                    Ask.failed("Couldn’t attach \(url.lastPathComponent)", error)
+                }
+            }
+        }
+        if let window { panel.beginSheetModal(for: window, completionHandler: add) } else { add(panel.runModal()) }
+    }
+
+    /// Makes an empty qcow2 image, in the machine's folder unless the user
+    /// chooses another, and attaches it.
+    func newDisk(in window: NSWindow?) {
+        let options = NewDiskOptions()
+        let panel = NSSavePanel()
+        panel.prompt = "Create"
+        panel.message = "The image takes little space on this Mac until Linux writes to it."
+        panel.nameFieldLabel = "Disk name:"
+        panel.nameFieldStringValue = "\(AttachedDisk.name(for: "data", taken: disks.map(\.name))).qcow2"
+        panel.allowedContentTypes = [.init(filenameExtension: "qcow2", conformingTo: .data) ?? .data]
+        panel.canCreateDirectories = true
+        try? FileManager.default.createDirectory(at: target.diskFolder, withIntermediateDirectories: true)
+        panel.directoryURL = target.diskFolder
+        let accessory = NSHostingView(rootView: NewDiskAccessory(options: options))
+        accessory.frame.size = accessory.fittingSize
+        panel.accessoryView = accessory
+        let create = { [weak self] (r: NSApplication.ModalResponse) in
+            guard r == .OK, let self, let url = panel.url else { return }
+            do {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    // The panel asked before replacing; never a disk in use.
+                    if let conflict = self.diskConflict(url) ?? Machines.all.first(where: { m in
+                        m.attachedDisks.contains { $0.url.standardizedFileURL == url.standardizedFileURL }
+                    }).map({ "It is attached to \($0.name)." }) {
+                        throw DiskError(conflict)
+                    }
+                    try FileManager.default.removeItem(at: url)
+                }
+                try DiskImage.createQcow2(at: url, bytes: UInt64(options.gigabytes) << 30)
+                self.attach(url, format: .qcow2)
+            } catch {
+                Ask.failed("Couldn’t create \(url.lastPathComponent)", error)
+            }
+        }
+        if let window { panel.beginSheetModal(for: window, completionHandler: create) } else { create(panel.runModal()) }
+    }
+
+    private func attach(_ url: URL, format: AttachedDisk.Format) {
+        let path = url.standardizedFileURL.path
+        disks.append(AttachedDisk(path: path, name: AttachedDisk.name(for: path, taken: disks.map(\.name)),
+                                  format: format, readOnly: false))
+    }
+
+    /// Detaches the image; the file stays where it is.
+    func detach(_ disk: AttachedDisk) {
+        disks.removeAll { $0.path == disk.path }
+    }
+}
+
+struct DiskError: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+final class NewDiskOptions: ObservableObject {
+    @Published var gigabytes = 64
+}
+
+/// The size, below the save panel's name and place.
+private struct NewDiskAccessory: View {
+    @ObservedObject var options: NewDiskOptions
+
+    var body: some View {
+        HStack {
+            Text("Size:")
+            TextField("Size", value: $options.gigabytes, format: .number)
+                .labelsHidden().frame(width: 70).multilineTextAlignment(.trailing)
+            Stepper("Size", value: $options.gigabytes, in: 1...16384, step: 16).labelsHidden()
+            Text("GB")
+        }
+        .padding(12)
+        .onChange(of: options.gigabytes) { _, new in
+            let clamped = min(max(new, 1), 16384)
+            if clamped != new { options.gigabytes = clamped }
+        }
     }
 }
 
@@ -229,6 +358,7 @@ struct MachineTab: View {
                     }
                 }
             }
+            AttachedDisks(model: model)
             SettingsGroup("Network") {
                 if !model.bridges.isEmpty || model.bridgeInterface != nil {
                     Picker("Connection", selection: $model.bridgeInterface) {
@@ -256,6 +386,58 @@ struct MachineTab: View {
                 SettingsGroup("Disk encryption") {
                     LabeledContent("Encryption", value: "Off")
                 }
+            }
+        }
+    }
+}
+
+/// The disk images besides the machine's own.
+private struct AttachedDisks: View {
+    @ObservedObject var model: SettingsModel
+
+    private func row(_ disk: Binding<AttachedDisk>) -> some View {
+        let d = disk.wrappedValue
+        let info = d.exists ? try? DiskImage.inspect(d.url) : nil
+        return HStack {
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([d.url])
+            } label: { Image(systemName: "externaldrive").foregroundStyle(Theme.accent) }
+            .buttonStyle(.plain).help("Show in Finder").disabled(!d.exists)
+            VStack(alignment: .leading) {
+                Text((d.path as NSString).abbreviatingWithTildeInPath)
+                    .lineLimit(1).truncationMode(.middle).help(d.path)
+                Text(d.guestPath).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                Group {
+                    if !d.exists {
+                        Text("Missing. Linux starts without it.")
+                    } else if let info {
+                        Text("\(d.format.rawValue) · \(Config.gigabytes(info.bytes))")
+                    }
+                }.font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("Access to \(d.name)", selection: disk.readOnly) {
+                Text("Read and write").tag(false)
+                Text("Read only").tag(true)
+            }
+            .labelsHidden().frame(width: 140)
+            Button { model.detach(d) } label: { Image(systemName: "minus.circle") }
+                .buttonStyle(.borderless).help("Detach this disk. The image file is kept.")
+                .accessibilityLabel("Detach \(d.name)")
+        }
+    }
+
+    var body: some View {
+        SettingsGroup("Additional disks", note: model.disks.isEmpty ? nil :
+            "Linux sees these after its own disk. Partition and mount them in Linux.") {
+            ForEach($model.disks) { row($0) }
+            HStack {
+                if model.disks.isEmpty {
+                    Text("No additional disks").foregroundStyle(Theme.text2)
+                }
+                Spacer()
+                Button("New Disk…") { model.newDisk(in: NSApp.keyWindow) }.disabled(!model.canAddDisk)
+                Button("Add Existing…") { model.addDisk(in: NSApp.keyWindow) }.disabled(!model.canAddDisk)
             }
         }
     }

@@ -142,6 +142,19 @@ enum Snapshots {
                 model.settings?.booted?.openOnMac.toggle()
                 model.tab = .resources
             },
+            shot("disks") {
+                // One image that is there and one that has gone.
+                let made = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("underlay-snapshot-data.qcow2")
+                try? FileManager.default.removeItem(at: made)
+                try? DiskImage.createQcow2(at: made, bytes: 64 << 30)
+                var disks = fedora
+                disks.attachedDisks = [
+                    AttachedDisk(path: made.path, name: "data", format: .qcow2, readOnly: false),
+                    AttachedDisk(path: "/Volumes/Archive/photos.img", name: "photos", format: .raw, readOnly: true),
+                ]
+                model.stage([disks, arch, work], selected: "fedora")
+                model.tab = .resources
+            },
             shot("second") {
                 model.stage(all, selected: "fedora", guest: "fedora", run: .running)
                 model.new()

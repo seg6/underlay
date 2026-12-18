@@ -36,8 +36,8 @@ runs. Underlay asks before powering off the running machine.
 
 Select a machine to see its current resources and sharing status in
 **Overview**. **Sharing** controls folders, the camera and USB devices.
-**Resources** covers processors, memory, disk, networking and nested
-virtualization. **Displays** sets a layout for this machine. **Snapshots**
+**Resources** covers processors, memory, disk, additional disks,
+networking and nested virtualization. **Displays** sets a layout for this machine. **Snapshots**
 saves and restores its disk while the machine is off.
 
 Open **Settings** at the bottom of the sidebar for preferences that apply
@@ -72,7 +72,7 @@ on **Resources → Nested virtualization** and restart the machine.
 | Distributions | Arch Linux, Fedora 45, Ubuntu 26.04 LTS and Debian 13, each installed from the distribution's own image and checked against its signature. A Linux disk image you already have can be imported. |
 | Boot | Direct kernel boot on every distribution. Encrypted disks unlock before Linux starts its services. |
 | Hardware | Sound, the microphone, networking, the battery, the lid, sleep, the clock and the time zone. |
-| Storage | A sparse disk that grows on demand. New installations can use LUKS2 with a passphrase and optional Touch ID. |
+| Storage | A sparse disk that grows on demand. New installations can use LUKS2 with a passphrase and optional Touch ID. Up to eight additional qcow2 or raw disks, either new or existing images, which Linux sees at `/dev/disk/by-id/virtio-NAME`. |
 | Shared folders | Edit access under Sharing while Linux runs. Close files in Linux and retry if a folder is busy. Add up to four new folders per boot. Restart for additional folders or to reuse a removed name. |
 | Camera and microphone | Set [camera sharing](docs/camera.md) per machine, even while it’s off. Microphone permission applies to all machines. Manage macOS access in **Settings → Permissions**. |
 | Virtualization | Enable KVM under Resources for any distribution on supported Macs. |

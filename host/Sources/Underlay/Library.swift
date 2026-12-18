@@ -625,8 +625,12 @@ final class LibraryModel: ObservableObject {
 
     func delete() {
         guard let m = chosen, guest != m.id, setup?.machine != m.id else { return }
-        guard Ask.text("Delete \(m.name)?", "This permanently deletes the disk (\(Config.gigabytes(m.diskUsedBytes))) and all snapshots.",
-                       button: "Delete", destructive: true) != nil else { return }
+        let own = m.attachedDisks.filter { m.ownFile($0.url) != nil }.count
+        let kept = m.attachedDisks.count - own
+        var text = "This permanently deletes the disk (\(Config.gigabytes(m.diskUsedBytes))) and all snapshots."
+        if own > 0 { text += own == 1 ? " The additional disk made for it is deleted too." : " The \(own) additional disks made for it are deleted too." }
+        if kept > 0 { text += kept == 1 ? " The disk image attached from elsewhere is kept." : " The \(kept) disk images attached from elsewhere are kept." }
+        guard Ask.text("Delete \(m.name)?", text, button: "Delete", destructive: true) != nil else { return }
         do { try Machines.delete(m.id) } catch { Ask.failed("Couldn’t delete \(m.name)", error); return }
         if current == m.id { current = nil; settings = nil }
         previews[m.id] = nil

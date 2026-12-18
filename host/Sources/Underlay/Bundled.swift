@@ -217,6 +217,8 @@ enum Bundled {
         }
         // The Mac's folders the settings share, for /mnt/mac in the guest.
         args += ["--live-shares"] + Config.shareArguments
+        // Disk images besides its own, /dev/vdb onwards.
+        args += Config.diskArguments
         // Beside the network's socket, in the app's own folder: where the
         // `underlay` command finds the machine, and gvproxy's API.
         let dir = net.deletingLastPathComponent()
