@@ -232,8 +232,24 @@ pub struct Inputs {
 
 impl Inputs {
     pub fn get(&self, device: Device) -> Option<&InputDevice> {
+        let device = match device {
+            // The guest desktop maps absolute pointer coordinates across its
+            // full logical layout, regardless of which scanout originated
+            // the event. One device is enough for every output.
+            Device::Pointer(_) => Device::Pointer(0),
+            device => device,
+        };
         self.devices.iter().find(|d| d.device == device)
     }
+}
+
+fn devices(touchpad: Option<(i32, i32)>) -> Result<Vec<InputDevice>> {
+    let size = touchpad.unwrap_or((0, 0));
+    std::iter::once(Device::Keyboard)
+        .chain([Device::Pointer(0), Device::Mouse])
+        .chain(touchpad.map(|_| Device::Touchpad))
+        .map(|d| InputDevice::new(d, size))
+        .collect()
 }
 
 unsafe fn dev<'a>(instance: *mut c_void) -> &'a InputDevice {
@@ -340,16 +356,10 @@ unsafe extern "C" fn next_event(instance: *mut c_void, out: *mut krun_input_even
     }
 }
 
-/// Creates the keyboard, a pointer per scanout, the mouse and, given its
-/// size in hundredths of a millimetre, the touchpad, and adds them to the VM.
-pub fn add(ctx: u32, scanouts: u8, touchpad: Option<(i32, i32)>) -> Result<&'static Inputs> {
-    let size = touchpad.unwrap_or((0, 0));
-    let devices = std::iter::once(Device::Keyboard)
-        .chain((0..scanouts).map(Device::Pointer))
-        .chain([Device::Mouse])
-        .chain(touchpad.map(|_| Device::Touchpad))
-        .map(|d| InputDevice::new(d, size))
-        .collect::<Result<_>>()?;
+/// Creates one absolute pointer for the whole guest layout, plus the keyboard,
+/// mouse and, given its size in hundredths of a millimetre, the touchpad.
+pub fn add(ctx: u32, touchpad: Option<(i32, i32)>) -> Result<&'static Inputs> {
+    let devices = devices(touchpad)?;
     let inputs: &'static Inputs = Box::leak(Box::new(Inputs { devices }));
     for d in &inputs.devices {
         let userdata = d as *const InputDevice as *const c_void;
@@ -403,6 +413,24 @@ mod tests {
         assert!(!bit(&bits, BTN_LEFT));
         assert!(!bit(&bits, BTN_TRIGGER_HAPPY));
         assert!(!bit(&bits, 0));
+    }
+
+    #[test]
+    fn one_absolute_pointer_serves_every_scanout() {
+        let devices = devices(None).unwrap();
+        assert_eq!(
+            devices
+                .iter()
+                .filter(|d| matches!(d.device, Device::Pointer(_)))
+                .count(),
+            1
+        );
+        let inputs = Inputs { devices };
+        let pointer = &inputs.devices[1];
+        assert_eq!(pointer.device, Device::Pointer(0));
+        for scanout in 0..underlay_proto::MAX_SCANOUTS {
+            assert!(std::ptr::eq(inputs.get(Device::Pointer(scanout)).unwrap(), pointer));
+        }
     }
 
     #[test]

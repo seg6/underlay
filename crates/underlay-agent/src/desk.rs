@@ -23,13 +23,18 @@
 //! app: `notice` (application, summary, body) and `media-cmd` (play, pause,
 //! playpause, next, previous, stop) go up; `media` (state, title, artist,
 //! album, length and position in microseconds, the Mac application's name)
-//! and `focus` (yes, no) come down.
+//! and `focus` (yes, no) come down. On Wayland the helper also reports
+//! `pointer-layout-v1`, a snapshot of the active logical output rectangles.
+
+mod pointer_layout;
+mod pointer_position;
 
 use crate::sessions::Login;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -42,6 +47,7 @@ const RESTART: Duration = Duration::from_secs(10);
 struct Helper {
     child: Child,
     stdin: ChildStdin,
+    wayland: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -51,6 +57,9 @@ struct Inner {
     started: Option<Instant>,
     /// The latest of each topic from the Mac, for helpers that start later.
     latest: HashMap<String, Bridge>,
+    /// The active helper's layout and pointer position, replayed on reconnect.
+    pointer_layout: Option<Bridge>,
+    pointer_position: Option<Bridge>,
     host: Option<File>,
 }
 
@@ -65,10 +74,32 @@ impl Inner {
     fn refresh(&mut self) {
         let login = Login::current();
         if self.login != login {
-            self.helper = None;
+            self.forget_helper();
             self.started = None;
             self.login = login;
         }
+    }
+
+    fn forget_helper(&mut self) {
+        self.helper = None;
+        if self.pointer_layout.take().is_some() {
+            self.to_host(Bridge::new(pointer_layout::TOPIC, ""));
+        }
+        if self.pointer_position.take().is_some() {
+            self.to_host(Bridge::new(pointer_position::TOPIC, ""));
+        }
+    }
+
+    fn to_host(&mut self, b: Bridge) -> bool {
+        let Some(host) = &mut self.host else { return false };
+        let mut out = Vec::new();
+        Msg::Bridge(b).encode(&mut out);
+        if let Err(e) = host.write_all(&out) {
+            eprintln!("desk: to the host: {e}");
+            self.host = None;
+            return false;
+        }
+        true
     }
 }
 
@@ -93,10 +124,19 @@ impl Desks {
     /// The host, while connected; `ready` asks the app for what it has.
     pub fn set_host(&self, host: Option<File>) {
         let mut inner = self.0.lock().unwrap();
+        if host.is_some() {
+            inner.refresh();
+        }
         inner.host = host;
         if inner.host.is_some() {
+            inner.to_host(Bridge::new("ready", Vec::new()));
+            if let Some(layout) = inner.pointer_layout.clone() {
+                inner.to_host(layout);
+            }
+            if let Some(position) = inner.pointer_position.clone() {
+                inner.to_host(position);
+            }
             drop(inner);
-            self.to_host(Bridge::new("ready", Vec::new()));
             self.to_host(Bridge::new("mesa", crate::mesa::version()));
         }
     }
@@ -128,7 +168,7 @@ impl Desks {
         if let Some(h) = &mut inner.helper
             && h.stdin.write_all(&out).is_err()
         {
-            inner.helper = None;
+            inner.forget_helper();
         }
     }
 
@@ -138,28 +178,22 @@ impl Desks {
     }
 
     fn to_host(&self, b: Bridge) -> bool {
-        self.forward(None, b)
+        self.0.lock().unwrap().to_host(b)
     }
 
-    fn forward(&self, helper: Option<u32>, b: Bridge) -> bool {
-        let mut out = Vec::new();
-        Msg::Bridge(b).encode(&mut out);
+    fn forward(&self, pid: u32, b: Bridge) {
         let mut inner = self.0.lock().unwrap();
-        if let Some(pid) = helper {
-            inner.refresh();
-            if inner.helper.as_ref().is_none_or(|h| h.child.id() != pid) {
-                return false;
-            }
+        inner.refresh();
+        if inner.helper.as_ref().is_none_or(|h| h.child.id() != pid) {
+            return;
         }
-        match inner.host.as_mut().map(|h| h.write_all(&out)) {
-            Some(Ok(())) => true,
-            Some(Err(e)) => {
-                eprintln!("desk: to the host: {e}");
-                inner.host = None;
-                false
-            }
-            None => false,
+        if b.topic == pointer_layout::TOPIC {
+            inner.pointer_layout = (!b.data.is_empty()).then(|| b.clone());
         }
+        if b.topic == pointer_position::TOPIC {
+            inner.pointer_position = (!b.data.is_empty()).then(|| b.clone());
+        }
+        inner.to_host(b);
     }
 
     fn scan(&self) {
@@ -167,22 +201,28 @@ impl Desks {
         inner.refresh();
         let Some(login) = &inner.login else { return };
         let uid = login.uid;
-        if !std::path::Path::new(&format!("/run/user/{uid}/bus")).exists() || login.sockets().is_empty() {
-            inner.helper = None;
+        let sockets = login.sockets();
+        if !Path::new(&format!("/run/user/{uid}/bus")).exists() || sockets.is_empty() {
+            inner.forget_helper();
             inner.started = None;
             return;
         }
-        if let Some(h) = &mut inner.helper
-            && matches!(h.child.try_wait(), Ok(None))
-        {
-            return;
+        // Don't choose a compositor arbitrarily if the login has more than one.
+        let wayland = (sockets.len() == 1).then(|| sockets[0].clone());
+        if let Some(h) = &mut inner.helper {
+            if h.wayland == wayland && matches!(h.child.try_wait(), Ok(None)) {
+                return;
+            }
+            if h.wayland != wayland {
+                inner.started = None;
+            }
         }
-        inner.helper = None;
+        inner.forget_helper();
         if inner.started.is_some_and(|t| t.elapsed() < RESTART) {
             return;
         }
         inner.started = Some(Instant::now());
-        match self.spawn(uid) {
+        match self.spawn(uid, wayland) {
             Ok(mut h) => {
                 let mut out = Vec::new();
                 for b in inner.latest.values() {
@@ -197,7 +237,7 @@ impl Desks {
         }
     }
 
-    fn spawn(&self, uid: u32) -> std::io::Result<Helper> {
+    fn spawn(&self, uid: u32, wayland: Option<PathBuf>) -> std::io::Result<Helper> {
         let runtime = format!("/run/user/{uid}");
         // SAFETY: getpwuid returns a pointer into static storage or null;
         // only gid is read from it, before any other call could reuse it.
@@ -205,12 +245,17 @@ impl Desks {
             let pw = libc::getpwuid(uid);
             if pw.is_null() { uid } else { (*pw).pw_gid }
         };
-        let mut child = Command::new("/proc/self/exe")
+        let mut command = Command::new("/proc/self/exe");
+        command
             .arg("desk")
             .env_clear()
             .env("PATH", "/usr/bin")
             .env("XDG_RUNTIME_DIR", &runtime)
-            .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+            .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
+        if let Some(socket) = &wayland {
+            command.env("WAYLAND_DISPLAY", socket);
+        }
+        let mut child = command
             .uid(uid)
             .gid(gid)
             .stdin(Stdio::piped())
@@ -234,9 +279,12 @@ impl Desks {
                             buf.drain(..len);
                             // Only what a session may say to the Mac.
                             if let Msg::Bridge(b) = m
-                                && matches!(b.topic.as_str(), "notice" | "media-cmd")
+                                && matches!(
+                                    b.topic.as_str(),
+                                    "notice" | "media-cmd" | pointer_layout::TOPIC | pointer_position::TOPIC
+                                )
                             {
-                                me.forward(Some(pid), b);
+                                me.forward(pid, b);
                             }
                         }
                         Err(Error::Short) => break,
@@ -248,7 +296,7 @@ impl Desks {
                 }
             }
         });
-        Ok(Helper { child, stdin })
+        Ok(Helper { child, stdin, wayland })
     }
 }
 
@@ -636,6 +684,10 @@ fn player() -> zbus::Result<()> {
 }
 
 pub fn main() -> ! {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        std::thread::spawn(pointer_layout::watch);
+        std::thread::spawn(pointer_position::watch);
+    }
     std::thread::spawn(|| {
         if let Err(e) = notices() {
             eprintln!("desk: notices: {e}");

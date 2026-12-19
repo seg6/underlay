@@ -53,7 +53,8 @@ def refreshes(clock, rows):
 
 
 def present(port, conn, rows, stopped, reader, clock):
-    buf = c.create_string_buffer(32768)
+    # Mach header, cursor metadata, maximum BGRA sprite and trailer.
+    buf = c.create_string_buffer(24 + 20 + 128 * 128 * 4 + 64)
     pending = deque()
     ticks = refreshes(clock, rows)
     while not stopped.is_set():
@@ -111,6 +112,10 @@ def workload(vm, args, guest, conn, rows):
     planes = guest("""python3 - <<'END'
 import fcntl, os, struct
 fd = os.open('/dev/dri/card0', os.O_RDWR)
+if open('/sys/module/virtio_gpu/parameters/cursor_hotspot').read().strip() == 'N':
+    for cap in [8, 9]:  # DRM_CAP_CURSOR_WIDTH, DRM_CAP_CURSOR_HEIGHT
+        res = fcntl.ioctl(fd, 0xc010640c, struct.pack('QQ', cap, 0))  # DRM_IOCTL_GET_CAP
+        assert struct.unpack_from('Q', res, 8)[0] == 128, 'HiDPI cursor plane unavailable'
 for cap in [3, 6]:  # DRM_CLIENT_CAP_ATOMIC, DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT
     try:
         fcntl.ioctl(fd, 0x4010640d, struct.pack('QQ', cap, 1))

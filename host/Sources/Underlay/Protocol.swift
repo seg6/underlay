@@ -20,7 +20,7 @@ enum Proto {
     static let disabled: Int32 = 0x5503
     static let cursor: Int32 = 0x5504
     static let cursorMove: Int32 = 0x5505
-    static let cursorMax = 64
+    static let cursorMax = 128
 
     struct Event {
         var type: UInt16

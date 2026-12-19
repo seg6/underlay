@@ -10,7 +10,12 @@ import UserNotifications
 
 enum Bridge {
     /// Set by the app to the control socket's send.
-    static weak var current: Control?
+    static weak var current: Control? {
+        didSet { if oldValue !== current { pointerLayout = nil; pointerPosition = nil } }
+    }
+    private(set) static var pointerLayout: PointerLayout?
+    /// Hyprland's logical pointer position, when the desktop reports it.
+    private(set) static var pointerPosition: CGPoint?
     static var send: (Data) -> Void = { _ in }
 
     // A replacement agent can answer on the same VM control socket.
@@ -45,7 +50,18 @@ enum Bridge {
             case "share-live-v1": LiveShares.current?.receive(fields)
             case "shares-v1": ShareMounts.current?.receive(fields)
             case "setup-v1": setupReply?(fields)
+            case "pointer-layout-v1":
+                pointerLayout = PointerLayout(fields)
+                if pointerLayout == nil { pointerPosition = nil }
+            case "pointer-position-v1":
+                if fields.count >= 2, let x = Double(fields[0]), let y = Double(fields[1]) {
+                    pointerPosition = CGPoint(x: x, y: y)
+                } else {
+                    pointerPosition = nil
+                }
             case "ready":
+                pointerLayout = nil
+                pointerPosition = nil
                 agentConnection &+= 1
                 Gamepads.shared.ready()
                 Focus.shared.resend()

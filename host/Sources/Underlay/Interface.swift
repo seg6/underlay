@@ -393,10 +393,11 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
     }
 
     func activateGuest(recovering: Bool = false) {
+        let pointerWindow = options.windowed ? nil : coveringWindow(at: NSEvent.mouseLocation)
         // Unhide before activation so the old Space's saved window order
         // cannot overwrite our selection. Leave sheets and alerts in front.
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
-        if let focus = windows.values.first(where: { $0.screen == NSScreen.main }) ?? windows.values.first {
+        if let focus = pointerWindow ?? windows.values.first(where: { $0.screen == NSScreen.main }) ?? windows.values.first {
             if options.windowed {
                 if focus.isMiniaturized { focus.deminiaturize(nil) }
                 if recovering { focus.recoverOnCurrentSpace() } else { focus.makeKeyAndOrderFront(nil) }

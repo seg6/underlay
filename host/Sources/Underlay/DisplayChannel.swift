@@ -108,7 +108,7 @@ final class DisplayChannel {
     }
 
     private func hideCursor(_ scanout: UInt32) {
-        overlay(scanout)?.set(image: nil)
+        overlay(scanout)?.clear()
         notifyCursor(scanout, nil)
     }
 

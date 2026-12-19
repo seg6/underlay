@@ -163,9 +163,10 @@ display link after five idle ticks. Pacing is described in detail in
 ### Cursor
 
 When the compositor uses the virtio-gpu cursor plane, `underlayd` forwards
-the cursor image and its position to a separate layer in the app. A
-compositor may also redraw the desktop during pointer motion. A software
-cursor travels as part of the frame.
+the cursor image and its position to a separate layer in the app. The guest
+offers a 128×128 plane so scaled cursors such as Breeze at 225% still report
+motion. Compositors can supply the hotspot without having to opt in to the
+plane. A software cursor travels as part of the frame without position updates.
 
 ### The notch
 
@@ -232,6 +233,20 @@ It excludes key values, window titles and notification text.
 
 In windowed mode macOS keeps the pointer. The guest receives absolute
 coordinates inside each Linux window.
+
+When the pointer passes from macOS to full-screen Linux, Underlay uses the
+physical display under the Mac's pointer and the guest's Wayland logical output
+rectangles. Plasma, GNOME and Hyprland apply absolute mouse input across the
+whole guest desktop, through one guest-wide pointer device. Underlay uses
+the window's fraction with one display, and skips placement rather than guessing
+on multiple displays without a matching layout. Relative mouse motion is scaled
+by the guest output's logical size over the Mac view's point size, so guest
+scale does not change pointer speed. On return
+to macOS, it uses the latest guest cursor hotspot, even if the guest has hidden
+the cursor image; a sprite overlapping a seam keeps its hotspot in desktop
+coordinates. Hyprland positions its DRM cursor by its top-left corner without
+reporting the hotspot, so the guest helper also reports Hyprland's logical
+pointer position and the Mac uses that with the output layout.
 
 In full screen with Linux in front, the guest owns the pointer. The trackpad's
 touches are forwarded as a multitouch touchpad of the same physical size

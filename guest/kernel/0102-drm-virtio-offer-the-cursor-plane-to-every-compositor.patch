@@ -8,18 +8,19 @@ draws the cursor at its own pointer needs the hotspot. Compositors that
 do not set it (aquamarine, under Hyprland) then draw the cursor into
 every frame.
 
-With the virtio_gpu.cursor_hotspot parameter cleared, the driver leaves
-out DRIVER_CURSOR_HOTSPOT: the cursor plane is an ordinary one, placed
-by its top left corner as on real hardware, for a host that draws the
-cursor where the guest puts it. Set by default, as before.
+With virtio_gpu.cursor_hotspot cleared, disable the requirement only
+after DRM has attached HOTSPOT_X/Y, so clients can still report the
+actual pointer location. Advertise the host's 128-pixel cursor size:
+the default Breeze arrow at 225% already needs 72 pixels. Otherwise
+compositors draw it into the desktop and stop reporting cursor moves.
 ---
- drivers/gpu/drm/virtio/virtgpu_drv.c | 16 +++++++++++++++-
- 1 file changed, 15 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/virtio/virtgpu_drv.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
 diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
 --- a/drivers/gpu/drm/virtio/virtgpu_drv.c
 +++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
-@@ -52,6 +52,14 @@
+@@ -52,6 +52,12 @@
  MODULE_PARM_DESC(modeset, "Disable/Enable modesetting");
  module_param_named(modeset, virtio_gpu_modeset, int, 0400);
  
@@ -29,25 +30,22 @@ diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtg
 +		 "Offer the cursor plane only to clients that set its hotspot (default: true)");
 +module_param_named(cursor_hotspot, virtio_gpu_cursor_hotspot, bool, 0444);
 +
-+static struct drm_driver driver_without_hotspot;
-+
  static int virtio_gpu_pci_quirk(struct drm_device *dev)
  {
  	struct pci_dev *pdev = to_pci_dev(dev->dev);
-@@ -88,7 +96,13 @@
- 	 * is actual GPU device we want to use it for the DRM's device in
- 	 * order to benefit from using generic DRM APIs.
- 	 */
--	dev = drm_dev_alloc(&driver, vdev->dev.parent);
-+	if (virtio_gpu_cursor_hotspot) {
-+		dev = drm_dev_alloc(&driver, vdev->dev.parent);
-+	} else {
-+		driver_without_hotspot = driver;
-+		driver_without_hotspot.driver_features &= ~DRIVER_CURSOR_HOTSPOT;
-+		dev = drm_dev_alloc(&driver_without_hotspot, vdev->dev.parent);
+@@ -104,6 +110,13 @@
+ 	if (ret)
+ 		goto err_free;
+ 
++	if (!virtio_gpu_cursor_hotspot) {
++		/* Keep the hotspot properties, but don't require clients to use them. */
++		dev->driver_features &= ~DRIVER_CURSOR_HOTSPOT;
++		dev->mode_config.cursor_width = 128;
++		dev->mode_config.cursor_height = 128;
 +	}
- 	if (IS_ERR(dev))
- 		return PTR_ERR(dev);
- 	vdev->priv = dev;
++
+ 	ret = drm_dev_register(dev, 0);
+ 	if (ret)
+ 		goto err_deinit;
 -- 
 2.47.0

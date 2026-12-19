@@ -36,7 +36,7 @@ described below.
 |---|---|
 | `0002` Accept cursor commands | `UPDATE_CURSOR` and `MOVE_CURSOR` return success and no longer cause a panic. |
 | `0008` Cursor plane | Services the virtio-gpu cursor queue, which was never read, and adds `KRUN_DISPLAY_FEATURE_CURSOR` so the backend receives the cursor's image, hotspot and position. |
-| `0014` Blob cursors | A cursor resource that is a blob has no dimensions of its own. It is treated as the 64×64 image the specification requires. |
+| `0014` Blob cursors | A cursor resource that is a blob has no dimensions of its own. Recognize the packed 128×128 BGRA plane by its byte count, otherwise use the standard 64×64 size. |
 | `0015` Fenced cursor transfers | A fenced transfer on context 0 is answered with the command's own response and not with an error that the guest logs on every cursor change. |
 
 ### Networking
@@ -158,7 +158,7 @@ Hypervisor.framework maps. Without it, `hv_vm_map` fails.
 | Patch | Purpose | Enabled by |
 |---|---|---|
 | `0101` Host-paced page flips | Fences each flush of a blob primary plane and sends the page flip event when the host signals the fence, in place of the DRM vblank timer | `virtio_gpu.host_vblank=1` |
-| `0102` Cursor plane for every compositor | Omits `DRIVER_CURSOR_HOTSPOT`, so atomic compositors that do not set the hotspot capability are still offered the cursor plane | `virtio_gpu.cursor_hotspot=0` |
+| `0102` Cursor plane for every compositor | Offers a 128×128 cursor plane for scaled desktops. The hotspot properties are available but optional, so compositors that do not set the capability still see the plane. | `virtio_gpu.cursor_hotspot=0` |
 | `0103` Power supplies | Adds the `underlay_power` module: a mains supply `AC` and a battery `BAT0` whose state root writes through sysfs | Module load |
 | `0104` Damage across page flips | Recomputes `ignore_damage_clips` on each plane check. Previously it stayed set after the first flip, so every flush covered the whole plane. | Always |
 | `0105` Additional scanout formats | The primary plane accepts ARGB8888, XBGR8888 and ABGR8888 in addition to XRGB8888, which allows direct scanout of a full-screen client's buffer | Always |

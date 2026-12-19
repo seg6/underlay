@@ -52,4 +52,4 @@ pub const CURSOR: i32 = 0x5504;
 pub const CURSOR_MOVE: i32 = 0x5505;
 
 /// The largest cursor side, in pixels; larger images are cropped.
-pub const CURSOR_MAX: usize = 64;
+pub const CURSOR_MAX: usize = 128;

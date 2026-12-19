@@ -182,12 +182,20 @@ final class InputTranslator {
         keyboard([.init(type: Evdev.key, code: code, value: down ? 1 : 0)])
     }
 
-    func move(to p: NSPoint, in rect: NSRect) {
+    func move(to p: NSPoint, in rect: NSRect, layout: PointerLayout? = nil, reassert: Bool = false) {
         guard rect.width > 0, rect.height > 0 else { return }
         let fx = min(max((p.x - rect.minX) / rect.width, 0), 1)
         let fy = min(max(1 - (p.y - rect.minY) / rect.height, 0), 1)
-        pointer([.init(type: Evdev.abs, code: 0, value: Int32((fx * Double(Proto.absMax)).rounded())),
-                 .init(type: Evdev.abs, code: 1, value: Int32((fy * Double(Proto.absMax)).rounded()))])
+        let point = layout?.fraction(scanout: scanout, x: fx, y: fy) ?? CGPoint(x: fx, y: fy)
+        let x = Int32((point.x * CGFloat(Proto.absMax)).rounded())
+        let y = Int32((point.y * CGFloat(Proto.absMax)).rounded())
+        var events: [Proto.Event] = []
+        // Linux drops unchanged ABS values even if relative input moved the
+        // cursor. Force a change inside the same report so only (x, y) is applied.
+        if reassert { events.append(.init(type: Evdev.abs, code: 0, value: x == 0 ? 1 : x - 1)) }
+        events.append(.init(type: Evdev.abs, code: 0, value: x))
+        events.append(.init(type: Evdev.abs, code: 1, value: y))
+        pointer(events)
     }
 
     /// The absolute pointer has the three main buttons only (more would

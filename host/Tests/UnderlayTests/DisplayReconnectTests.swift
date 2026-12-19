@@ -16,7 +16,36 @@ import Testing
     overlay.set(scanoutSize: CGSize(width: 400, height: 200))
     saved.restore(on: overlay)
     #expect(overlay.hotSpot() == CGPoint(x: 20, y: 90))
-    #expect(overlay.moved == when)
+    #expect(overlay.pointerSample()?.point == CGPoint(x: 20, y: 90))
+    overlay.set(image: nil)
+    #expect(overlay.hotSpot() == nil)
+    #expect(overlay.pointerSample()?.point == CGPoint(x: 20, y: 90))
+    #expect(overlay.pointerSample()?.moved == when)
+    // A cursor sprite may overlap the next scanout; its hotspot still maps.
+    overlay.move(x: 396, y: 14)
+    #expect(overlay.pointerSample()?.point == CGPoint(x: 200, y: 90))
+    overlay.move(x: -8, y: 14)
+    #expect(overlay.pointerSample()?.point == CGPoint(x: -2, y: 90))
+    overlay.move(x: -4, y: 14)
+    #expect(overlay.pointerSample()?.point == CGPoint(x: 0, y: 90))
+    overlay.clear()
+    #expect(overlay.pointerSample() == nil)
+}
+
+@Test @MainActor func scaledExternalCursorReturnsAtItsHotspot() throws {
+    // Plasma at 225% uses a 72px Breeze sprite on a 128px plane.
+    let image = try #require(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8,
+                                       bytesPerRow: 512, space: CGColorSpaceCreateDeviceRGB(),
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+    #expect(Proto.cursorMax >= image.width)
+    let container = CALayer()
+    container.bounds = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let overlay = CursorOverlay()
+    container.addSublayer(overlay.layer)
+    overlay.set(scanoutSize: CGSize(width: 5120, height: 2880))
+    overlay.set(image: (image, CGPoint(x: 9, y: 9)))
+    overlay.move(x: 2142, y: 1805)
+    #expect(overlay.pointerSample()?.point == CGPoint(x: 1075.5, y: 533))
 }
 
 @Test @MainActor func detachedTilesDropPreviousRingEvenAtSameSize() throws {
