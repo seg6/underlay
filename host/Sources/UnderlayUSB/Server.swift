@@ -111,7 +111,7 @@ final class Server {
     static func status(_ result: IOReturn) -> Int32 {
         switch result {
         case kIOReturnSuccess, kIOReturnUnderrun: return 0
-        case kIOUSBPipeStalled: return -Wire.Errno.stalled.rawValue
+        case kIOUSBPipeStalled, kUSBHostReturnPipeStalled: return -Wire.Errno.stalled.rawValue
         case kIOReturnAborted: return -Wire.Errno.noEntry.rawValue
         case kIOReturnNoDevice, kIOReturnNotAttached, kIOReturnOffline: return -Wire.Errno.noDevice.rawValue
         case kIOReturnTimeout, kIOUSBTransactionTimeout: return -Wire.Errno.timedOut.rawValue

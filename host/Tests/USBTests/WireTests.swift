@@ -39,6 +39,12 @@ private func decode(_ header: [UInt8]) -> Wire.Request? {
     #expect(decode(header) == nil)
 }
 
+@Test func bothUSBStacksReportEndpointStallsAsLinuxEPIPE() {
+    #expect(Server.status(Int32(bitPattern: 0xe000_404f)) == -32)
+    #expect(Server.status(Int32(bitPattern: 0xe000_5000)) == -32)
+    #expect(Server.status(Int32(bitPattern: 0xe000_5001)) == -71)
+}
+
 @Test func xhciSpeedIdsMatchLinuxDeviceSpeeds() {
     #expect((0...7).map { Found.linuxSpeed(for: $0) } == [nil, 2, 1, 3, 5, 6, 6, nil])
 }

@@ -73,6 +73,10 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
             add("Start \(m.name)", #selector(menuOpenMachine(_:)), "", "play", menu).representedObject = m.id
         }
         if options.bundled {
+            let usb = menu.addItem(withTitle: "USB Devices", action: nil, keyEquivalent: "")
+            usb.image = NSImage(systemSymbolName: "cable.connector", accessibilityDescription: nil)
+            usb.submenu = usbDevicesMenu()
+
             if !all.isEmpty { menu.addItem(.separator()) }
             _ = add(GuestAction.library.label, #selector(menuLibrary), "", GuestAction.library.symbol, menu)
             if !all.isEmpty, !RequiredAccess.current().granted {
@@ -114,8 +118,75 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
     @objc func menuLibrary() { performGuestAction(.library) }
     @objc func menuSharing() { performGuestAction(.sharing) }
     @objc func menuResources() { performGuestAction(.resources) }
+
+    // Ticks are a fresh snapshot each time the status menu opens, including
+    // helpers launched from Sharing’s Terminal command for this boot.
+    private func usbDevicesMenu() -> NSMenu {
+        let menu = NSMenu()
+        guard let boot = USBAttachments.Boot.current else {
+            menu.addItem(withTitle: "USB Handoff Needs a Running Guest", action: nil, keyEquivalent: "")
+            return menu
+        }
+        let attachments = USBAttachments.shared
+        let attached = attachments.attached(in: boot)
+        let choices = try? USBChoice.scan()
+        if attachments.busy {
+            menu.addItem(withTitle: "USB Handoff in Progress…", action: nil, keyEquivalent: "")
+        }
+        if choices?.isEmpty != false {
+            menu.addItem(withTitle: choices == nil ? "Couldn’t List USB Devices" : "No External USB Devices",
+                         action: nil, keyEquivalent: "")
+        }
+        for choice in choices ?? [] {
+            // Vendor, product and port distinguish identical products.
+            let identity = choice.id.prefix(18)
+            let item = menu.addItem(withTitle: "\(choice.name) (\(identity))",
+                                    action: #selector(menuToggleDevice(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = USBMenuSelection(boot: boot, choice: choice)
+            item.state = attached[choice.id] == nil ? .off : .on
+        }
+        if !attached.isEmpty {
+            menu.addItem(.separator())
+            let all = menu.addItem(withTitle: "⚠︎ Take Back All Devices (Unsafe Disconnect)…",
+                                   action: #selector(menuDetachDevices(_:)), keyEquivalent: "")
+            all.target = self
+            all.representedObject = boot
+        }
+        return menu
+    }
+
+    private struct USBMenuSelection {
+        let boot: USBAttachments.Boot
+        let choice: USBChoice
+    }
+
+    @objc func menuDetachDevices(_ item: NSMenuItem) {
+        guard let boot = item.representedObject as? USBAttachments.Boot,
+              USBAttachments.Boot.current == boot else { return }
+        let attachments = USBAttachments.shared
+        attachments.detach(Set(attachments.attached(in: boot).keys), in: boot, app: self)
+    }
+
+    @objc func menuToggleDevice(_ item: NSMenuItem) {
+        guard let selected = item.representedObject as? USBMenuSelection,
+              USBAttachments.Boot.current == selected.boot else { return }
+        let attachments = USBAttachments.shared
+        if item.state == .on {
+            attachments.detach([selected.choice.id], in: selected.boot, app: self)
+        } else if guestState.run == .running,
+                  attachments.attached(in: selected.boot)[selected.choice.id] == nil,
+                  let choices = try? USBChoice.scan(), let device = selected.choice.current(in: choices) {
+            attachments.attach(device, in: selected.boot, app: self)
+        }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(menuNewMachine) { return library?.model.canOpenPicker == true }
+        if item.action == #selector(menuToggleDevice(_:)) {
+            return !USBAttachments.shared.busy && (item.state == .on || guestState.run == .running)
+        }
+        if item.action == #selector(menuDetachDevices(_:)) { return !USBAttachments.shared.busy }
         return true
     }
 

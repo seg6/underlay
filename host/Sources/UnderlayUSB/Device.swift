@@ -13,6 +13,7 @@ import IOUSBHost
 
 // IOKit's results and messages that Swift does not see, being macros.
 let kIOUSBPipeStalled = IOReturn(bitPattern: 0xe000_404f)
+let kUSBHostReturnPipeStalled = IOReturn(bitPattern: 0xe000_5000)
 let kIOUSBTransactionTimeout = IOReturn(bitPattern: 0xe000_4051)
 let kIOMessageServiceIsTerminated: UInt32 = 0xe000_0010
 

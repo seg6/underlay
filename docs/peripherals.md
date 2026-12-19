@@ -30,19 +30,27 @@ still need separate verification.
 
 ## USB device handoff (experimental)
 
-Start the machine with the updated host and guest agent. Open **Sharing** and
-select **Find USB Devices**. Identify the external device by name, vendor,
-product and port. Eject any mounted volumes on the Mac before handing over a
-drive. Avoid the keyboard or mouse you need to control the Mac. Give a trusted
-guest access only to devices it should control completely.
+Start the machine with the updated host and guest agent. Only give a trusted
+guest devices it should control completely. Avoid the keyboard or mouse you
+need to control the Mac. For a drive, unmount its Mac volumes first and leave
+it plugged in. **Linux can write to the drive and may mount it automatically.**
 
-Select **Copy Attach Command** and inspect the command before running it in
-Mac Terminal. The command uses `sudo` to capture that one device. The helper
-stays in the foreground. In Linux, check `lsusb` or `journalctl -k` for
-enumeration. Eject any guest volumes, then press Control-C in Mac Terminal to
-return the device to macOS. Unplugging or stopping the VM also ends the
-connection. Refresh the device list and copy a fresh command after
-reconnecting a device or starting another session.
+In Underlay’s macOS menu, open **USB Devices** and select the device by name,
+vendor, product and port. If using an adapter, select the drive, not the
+adapter. A standard Mac user can attach with an administrator’s approval
+without running Underlay as administrator or using sudo. A checkmark means
+the helper captured the device and dropped its privileges, not that Linux
+mounted a filesystem. Check `lsusb` or `journalctl -k` for enumeration and
+`lsblk` for disks. To return a device, eject any volumes in Linux, then select
+the checked device or **Take Back All Devices**. Disconnecting a device
+does not unmount filesystems.
+
+Alternatively, if you have sudo access, open **Sharing**, select **Find USB
+Devices** and **Copy Attach Command**. Inspect the command before running it
+in Mac Terminal. The helper stays in the foreground and shows diagnostics.
+Eject any guest volumes before pressing Control-C to release the device.
+Unplugging or stopping the VM also ends the connection. Refresh the list and
+copy a fresh command after reconnecting a device or starting another session.
 
 The helper supports control, bulk and interrupt transfers. A USB serial
 adapter with a matching Linux driver is a useful first test. Isochronous
@@ -82,8 +90,12 @@ The helper checks the socket peer’s user and process ID, waits for kernel
 enumeration and requires exclusive capture. The helper
 drops privileges before decoding guest transfers. It bounds pending transfers
 and buffers, checks control packet lengths and rejects invalid endpoints.
-Review the command before running it. Treat processes running as your Mac
-user as trusted.
+Review the command before running it in Terminal. The menu launches the same
+helper after administrator approval, using `launchctl asuser` for access to
+USB interfaces in the Mac login session and `SUDO_UID` to name the account it
+must drop to. Releasing an attached device uses that account’s permissions,
+not administrator privileges. Treat processes running as your Mac user as
+trusted.
 
 Run `swift test --package-path host` and `cargo test -p underlay-proto usb`.
 On Linux run `cargo test -p underlay-agent usb`. On a Mac with a cached
@@ -92,9 +104,9 @@ to simulate USB enumeration and port release twice. That test exercises the
 guest and transport without capturing a physical device. Before promoting this beyond
 experimental, test exclusive capture after dropping privileges, simultaneous
 identical adapters, cable removal during I/O, failed guest enumeration,
-Control-C and shutdown followed by immediate use on the Mac. These hardware
-checks are outstanding. A signed helper with per-device approval and live
-release in Sharing would remove the Terminal step.
+Control-C, menu authorization and detach, and shutdown followed by immediate
+use on the Mac. These hardware checks are outstanding. A signed helper with
+per-device approval and live release in Sharing remains the long-term option.
 
 ## Sound
 
