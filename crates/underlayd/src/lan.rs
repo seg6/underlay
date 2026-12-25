@@ -19,6 +19,9 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 const MAX: usize = 16384;
 const RETRY: Duration = Duration::from_millis(100);
 const MAX_RETRY: Duration = Duration::from_secs(5);
+const DATAGRAM_BUFFER: libc::c_int = 1024 * 1024;
+const CONGESTION_TIMEOUT: Duration = Duration::from_millis(10);
+const CONGESTION_RETRY: Duration = Duration::from_micros(100);
 
 struct Bridge {
     peer: UnixDatagram,
@@ -84,6 +87,8 @@ fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
 pub fn attach(ctx: u32, socket: &Path, disk: &Path) -> Result<()> {
     let (endpoint, stream) = Endpoint::open(socket).with_context(|| format!("connecting to {}", socket.display()))?;
     let (device, peer) = UnixDatagram::pair()?;
+    set_receive_buffer(&device).context("configuring guest network receive buffer")?;
+    set_receive_buffer(&peer).context("configuring bridge network receive buffer")?;
     // Locally administered unicast address. Distinct from gvproxy's fixed MAC.
     let mut hash = DefaultHasher::new();
     disk.hash(&mut hash);
@@ -95,6 +100,24 @@ pub fn attach(ctx: u32, socket: &Path, disk: &Path) -> Result<()> {
     krun::check("krun_add_net_unixgram", rc)?;
     *WAITING.lock().unwrap() = Some(Bridge { peer, stream, endpoint });
     Ok(())
+}
+
+fn set_receive_buffer(socket: &UnixDatagram) -> io::Result<()> {
+    // SAFETY: socket is valid and the option points to an initialized integer.
+    let result = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            (&DATAGRAM_BUFFER as *const libc::c_int).cast(),
+            std::mem::size_of_val(&DATAGRAM_BUFFER) as libc::socklen_t,
+        )
+    };
+    if result == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 // Older agents create relays for localhost listeners unconditionally.
@@ -121,7 +144,7 @@ pub fn activate(version: u32) {
 fn start(bridge: Bridge, enabled: &'static AtomicBool) -> io::Result<()> {
     let Bridge { peer, stream, endpoint } = bridge;
     let rx = peer.try_clone()?;
-    rx.set_write_timeout(Some(Duration::from_millis(100)))?;
+    rx.set_write_timeout(Some(CONGESTION_TIMEOUT))?;
     let mut input = stream.try_clone()?;
     let current = Arc::new(Mutex::new(Some(Arc::new(stream))));
     let output = Arc::downgrade(&current);
@@ -189,6 +212,7 @@ fn start(bridge: Bridge, enabled: &'static AtomicBool) -> io::Result<()> {
 fn receive(input: &mut UnixStream, rx: &UnixDatagram, enabled: &AtomicBool) -> io::Result<()> {
     let mut buf = [0u8; MAX];
     let mut len = [0; 4];
+    let mut dropped = 0u64;
     loop {
         input.read_exact(&mut len)?;
         let n = u32::from_be_bytes(len) as usize;
@@ -199,11 +223,41 @@ fn receive(input: &mut UnixStream, rx: &UnixDatagram, enabled: &AtomicBool) -> i
             ));
         }
         input.read_exact(&mut buf[..n])?;
-        if enabled.load(Ordering::Acquire)
-            && let Err(e) = rx.send(&buf[..n])
-            && !matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
-        {
-            return Err(e);
+        if enabled.load(Ordering::Acquire) {
+            if send_to_guest(rx, &buf[..n], enabled)? {
+                if dropped > 0 {
+                    log::warn!("bridge guest queue recovered after dropping {dropped} frames");
+                    dropped = 0;
+                }
+            } else {
+                dropped = dropped.saturating_add(1);
+                if dropped.is_power_of_two() {
+                    log::warn!("bridge guest queue full; dropped {dropped} frames");
+                }
+            }
+        }
+    }
+}
+
+fn send_to_guest(rx: &UnixDatagram, frame: &[u8], enabled: &AtomicBool) -> io::Result<bool> {
+    let deadline = Instant::now() + CONGESTION_TIMEOUT;
+    loop {
+        if !enabled.load(Ordering::Acquire) {
+            return Ok(true);
+        }
+        match rx.send(frame) {
+            Ok(_) => return Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error)
+                if error.raw_os_error() == Some(libc::ENOBUFS)
+                    || matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) =>
+            {
+                if Instant::now() >= deadline {
+                    return Ok(false);
+                }
+                std::thread::sleep(CONGESTION_RETRY);
+            }
+            Err(error) => return Err(error),
         }
     }
 }
@@ -213,6 +267,67 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn congestion_keeps_bridge_connected_and_recovers() {
+        static READY: AtomicBool = AtomicBool::new(true);
+        let (device, rx) = UnixDatagram::pair().unwrap();
+        set_receive_buffer(&device).unwrap();
+        rx.set_nonblocking(true).unwrap();
+        let frame = [42; 1514];
+        let mut queued = 0;
+        let error = loop {
+            match rx.send(&frame) {
+                Ok(_) => queued += 1,
+                Err(error) => break error,
+            }
+        };
+        assert!(queued > 100, "receive buffer held only {queued} frames");
+        assert!(
+            error.raw_os_error() == Some(libc::ENOBUFS) || error.kind() == io::ErrorKind::WouldBlock,
+            "unexpected saturation error: {error}"
+        );
+        assert!(!send_to_guest(&rx, &frame, &READY).unwrap());
+
+        let (mut helper, mut input) = UnixStream::pair().unwrap();
+        let worker = std::thread::spawn(move || receive(&mut input, &rx, &READY));
+        helper.write_all(&(frame.len() as u32).to_be_bytes()).unwrap();
+        helper.write_all(&frame).unwrap();
+        helper.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let mut byte = [0];
+        let error = helper.read(&mut byte).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+
+        device.set_nonblocking(true).unwrap();
+        let mut received = [0; 1514];
+        loop {
+            match device.recv(&mut received) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("draining guest queue: {error}"),
+            }
+        }
+        device.set_nonblocking(false).unwrap();
+        device.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let next = [23; 1514];
+        helper.write_all(&(next.len() as u32).to_be_bytes()).unwrap();
+        helper.write_all(&next).unwrap();
+        assert_eq!(device.recv(&mut received).unwrap(), next.len());
+        assert_eq!(received, next);
+        drop(helper);
+        assert_eq!(worker.join().unwrap().unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn guest_socket_errors_are_not_treated_as_congestion() {
+        let (_device, rx) = UnixDatagram::pair().unwrap();
+        rx.shutdown(Shutdown::Write).unwrap();
+        let error = send_to_guest(&rx, &[0; 14], &AtomicBool::new(true)).unwrap_err();
+        assert_ne!(error.raw_os_error(), Some(libc::ENOBUFS));
+    }
 
     #[test]
     fn replacement_must_keep_socket_and_peer_identity() {

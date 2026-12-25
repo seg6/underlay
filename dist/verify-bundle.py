@@ -26,7 +26,7 @@ def verify(app, host_only, release):
         cert = ssl.PEM_cert_to_DER_cert((dist / "release-signing.pem").read_text())
         check.append(f'-R=certificate leaf = H"{hashlib.sha1(cert).hexdigest()}"')
     subprocess.run([*check, "--deep", app], check=True)
-    for name in ["underlayd", "underlay", "underlay-usb", "gvproxy"]:
+    for name in ["underlayd", "underlay", "underlay-usb", "gvproxy", "underlay-netd"]:
         subprocess.run([*check, helpers / name], check=True)
     libraries = contents / "Frameworks"
     for name in ["libkrun.dylib", "libvulkan_kosmickrisp.dylib"]:
@@ -43,6 +43,11 @@ def verify(app, host_only, release):
     )
     expected = plistlib.loads((dist / "underlayd.entitlements").read_bytes())
     require(plistlib.loads(entitlements) == expected, "wrong underlayd entitlements")
+    entitlements = subprocess.check_output(
+        ["codesign", "-d", "--xml", "--entitlements", "-", helpers / "underlay-netd"], stderr=subprocess.DEVNULL
+    )
+    expected = plistlib.loads((dist / "underlay-netd.entitlements").read_bytes())
+    require(plistlib.loads(entitlements) == expected, "wrong underlay-netd entitlements")
     if host_only:
         return
 

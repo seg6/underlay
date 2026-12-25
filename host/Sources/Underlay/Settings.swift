@@ -13,6 +13,7 @@ struct MachineSettings: Equatable {
     var diskBytes = Bundled.diskBytes
     var nested = Machines.current.startNested
     var bridgeInterface = Machines.current.bridgeInterface
+    var nativeBridgeInterface = Machines.current.nativeBridgeInterface
     var shares = Machines.current.shares
     var forwardPorts = Config.forwardPorts
     var openOnMac = Config.openOnMac
@@ -29,7 +30,10 @@ final class SettingsModel: ObservableObject {
         return hv_vm_config_get_el2_supported(&supported) == HV_SUCCESS && supported
     }()
     @Published var bridges = LAN.available
+    @Published var hostInterfaces = LAN.hostInterfaces
+    @Published var interfaceNames = LAN.interfaceNames
     @Published var bridgeInterface: String? { didSet { edit { $0.bridgeInterface = bridgeInterface } } }
+    @Published var nativeBridgeInterface: String? { didSet { edit { $0.nativeBridgeInterface = nativeBridgeInterface } } }
     @Published var nested: Bool { didSet { edit { $0.nested = nested } } }
     @Published var cpus: Double { didSet { edit { $0.cpus = Int(cpus) } } }
     @Published var memoryGB: Double { didSet { edit { $0.memoryMiB = Int(memoryGB) * 1024 } } }
@@ -95,6 +99,7 @@ final class SettingsModel: ObservableObject {
             memoryGB = Double(max(1, target.effectiveMemoryMiB / 1024))
             diskGB = max(target.effectiveDiskGB, minDiskGB)
             bridgeInterface = target.bridgeInterface
+            nativeBridgeInterface = target.nativeBridgeInterface
             nested = target.startNested
             shares = target.shares
             restoring = false
@@ -115,13 +120,15 @@ final class SettingsModel: ObservableObject {
         minDiskGB = max(16, (size + (1 << 30) - 1) >> 30)
         diskGB = max(disk, minDiskGB)
         bridgeInterface = target.bridgeInterface
+        nativeBridgeInterface = target.nativeBridgeInterface
         nested = target.startNested
         shares = target.shares
     }
 
     var machine: MachineSettings {
         MachineSettings(cpus: Int(cpus), memoryMiB: Int(memoryGB) * 1024, diskBytes: UInt64(diskGB) << 30,
-                        nested: nested, bridgeInterface: bridgeInterface, shares: shares, forwardPorts: Config.forwardPorts,
+                        nested: nested, bridgeInterface: bridgeInterface, nativeBridgeInterface: nativeBridgeInterface,
+                        shares: shares, forwardPorts: Config.forwardPorts,
                         openOnMac: Config.openOnMac, appIDs: MacApps.ids)
     }
 
@@ -130,7 +137,8 @@ final class SettingsModel: ObservableObject {
         let next = machine
         var sections = [String]()
         if running.cpus != next.cpus || running.memoryMiB != next.memoryMiB || running.diskBytes != next.diskBytes
-            || running.nested != next.nested || running.bridgeInterface != next.bridgeInterface {
+            || running.nested != next.nested || running.bridgeInterface != next.bridgeInterface
+            || running.nativeBridgeInterface != next.nativeBridgeInterface {
             sections.append(LibraryModel.Tab.resources.title)
         }
         if running.shares != next.shares, liveShares?.pending == nil {
@@ -151,8 +159,33 @@ final class SettingsModel: ObservableObject {
         refreshDisplays()
         let currentBridges = LAN.available
         if bridges != currentBridges { bridges = currentBridges }
+        let interfaces = LAN.hostInterfaces
+        if hostInterfaces != interfaces { hostInterfaces = interfaces }
+        let names = LAN.interfaceNames
+        if interfaceNames != names { interfaceNames = names }
         let used = target.diskUsedBytes
         if used != diskUsed { diskUsed = used }
+    }
+
+    var networkChoice: String {
+        if let nic = nativeBridgeInterface { return "native:\(nic)" }
+        if let nic = bridgeInterface { return "external:\(nic)" }
+        return "shared"
+    }
+
+    func selectNetwork(_ choice: String) {
+        let native = choice.hasPrefix("native:") ? String(choice.dropFirst("native:".count)) : nil
+        let external = choice.hasPrefix("external:") ? String(choice.dropFirst("external:".count)) : nil
+        guard choice == "shared" || (native.map { hostInterfaces.contains($0) } ?? false)
+                || (external.map { bridges[$0] != nil } ?? false) else { return }
+        edit {
+            $0.nativeBridgeInterface = native
+            $0.bridgeInterface = external
+        }
+        restoring = true
+        nativeBridgeInterface = target.nativeBridgeInterface
+        bridgeInterface = target.bridgeInterface
+        restoring = false
     }
 
     func addFolder(in window: NSWindow?) {
@@ -230,24 +263,24 @@ struct MachineTab: View {
                 }
             }
             SettingsGroup("Network") {
-                if !model.bridges.isEmpty || model.bridgeInterface != nil {
-                    Picker("Connection", selection: $model.bridgeInterface) {
-                        Text("Shared with macOS").tag(nil as String?)
-                        ForEach(model.bridges.keys.sorted(), id: \.self) { nic in
-                            Text("Bridged via \(nic)").tag(Optional(nic))
-                        }
-                        if let nic = model.bridgeInterface, model.bridges[nic] == nil {
-                            Text("\(nic) unavailable").tag(Optional(nic))
-                        }
+                Picker("Connection", selection: Binding(get: { model.networkChoice }, set: model.selectNetwork)) {
+                    Text("Shared with macOS").tag("shared")
+                    ForEach(model.hostInterfaces, id: \.self) { nic in
+                        Text("Bridged via \(LAN.label(for: nic, names: model.interfaceNames))").tag("native:\(nic)")
                     }
-                    if let nic = model.bridgeInterface {
-                        Text(model.bridges[nic] == nil
-                             ? "Start the bridge or use the shared network."
-                             : "Linux is visible on the local network. Port forwarding is off.")
-                            .font(.callout).foregroundStyle(.secondary)
+                    ForEach(model.bridges.keys.sorted(), id: \.self) { nic in
+                        Text("External bridge via \(LAN.label(for: nic, names: model.interfaceNames))").tag("external:\(nic)")
                     }
-                } else {
-                    LabeledContent("Connection", value: "Shared with macOS")
+                    if let nic = model.nativeBridgeInterface, !model.hostInterfaces.contains(nic) {
+                        Text("\(LAN.label(for: nic, names: model.interfaceNames)) unavailable").tag("native:\(nic)")
+                    }
+                    if let nic = model.bridgeInterface, model.bridges[nic] == nil {
+                        Text("External bridge \(LAN.label(for: nic, names: model.interfaceNames)) unavailable").tag("external:\(nic)")
+                    }
+                }
+                if model.nativeBridgeInterface != nil || model.bridgeInterface != nil {
+                    Text("Linux is visible on the local network. Port forwarding is off.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
             }
             if let volume = model.target.encryptedVolume {

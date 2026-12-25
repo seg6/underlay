@@ -444,7 +444,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Starts the guest: a control socket of its own for each boot, the
     /// displays as they are now, and in the bundle the disk and network.
-    func boot() {
+    func boot(afterNetwork previousNetwork: Process? = nil) {
         display.newBoot()
         do {
             control = try Control()
@@ -475,8 +475,20 @@ final class App: NSObject, NSApplicationDelegate {
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 do {
                     try Bundled.prepareDisk()
+                    if let previousNetwork {
+                        for _ in 0..<400 where previousNetwork.isRunning { usleep(100_000) }
+                        guard !previousNetwork.isRunning else {
+                            throw NSError(domain: "Underlay", code: 1, userInfo: [
+                                NSLocalizedDescriptionKey: "The previous network helper did not stop."
+                            ])
+                        }
+                    }
                     let net: Process?, sock: URL, bridge: String?
-                    if let nic = Machines.current.bridgeInterface {
+                    let nativeBridge = Machines.current.nativeBridgeInterface
+                    if let nic = nativeBridge {
+                        (net, sock) = try Bundled.startBridge(nic)
+                        bridge = sock.path
+                    } else if let nic = Machines.current.bridgeInterface {
                         guard let path = LAN.available[nic] else {
                             throw NSError(domain: "Underlay", code: 1, userInfo: [
                                 NSLocalizedDescriptionKey: "The bridge for \(nic) is unavailable. Select the shared network in Resources."
@@ -494,7 +506,7 @@ final class App: NSObject, NSApplicationDelegate {
                         }
                         preparingBoot = false
                         execSocket = sock.deletingLastPathComponent().appendingPathComponent("exec.sock")
-                        if let net { watchNetwork(net) }
+                        if let net { watchNetwork(net, bridgeInterface: nativeBridge) }
                         bootedWith?.shares = Machines.current.shares
                         startVM(Bundled.underlaydArguments(net: sock, bridge: bridge) + vmArgs)
                     }
@@ -1131,10 +1143,10 @@ final class App: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Keeps gvproxy running while the guest does: if it exits, a new one
+    /// Keeps the network helper running while the guest does: if it exits, a new one
     /// takes the same socket and the VM's network device reconnects to it.
     /// Gives up after a few quick failures in a row.
-    func watchNetwork(_ net: Process, failures: Int = 0) {
+    func watchNetwork(_ net: Process, bridgeInterface: String? = nil, failures: Int = 0) {
         network = net
         let started = Date()
         net.terminationHandler = { [weak self] proc in
@@ -1142,28 +1154,32 @@ final class App: NSObject, NSApplicationDelegate {
                 guard let self, self.network === proc, !self.stopping, self.vm?.isRunning == true else { return }
                 let quick = Date().timeIntervalSince(started) < 10
                 let failures = quick ? failures + 1 : 0
-                NSLog("Underlay: gvproxy exited with %d", proc.terminationStatus)
+                let name = bridgeInterface == nil ? "gvproxy" : "bridge helper"
+                NSLog("Underlay: %@ exited with %d", name, proc.terminationStatus)
                 guard failures < 5 else {
-                    NSLog("Underlay: gvproxy keeps exiting; the guest has no network")
+                    NSLog("Underlay: %@ keeps exiting; the guest has no network", name)
                     self.network = nil
                     return
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(max(1, failures))) { [weak self] in
                     guard let self, self.network === proc, !self.stopping, self.vm?.isRunning == true else { return }
                     DispatchQueue.global().async { [weak self] in
-                        guard let (net, _) = try? Bundled.startNetwork() else {
+                        let net: Process
+                        do {
+                            (net, _) = try bridgeInterface.map { try Bundled.startBridge($0) } ?? Bundled.startNetwork()
+                        } catch {
                             DispatchQueue.main.async { if self?.network === proc { self?.network = nil } }
-                            NSLog("Underlay: could not restart gvproxy")
+                            NSLog("Underlay: could not restart %@: %@", name, error.localizedDescription)
                             return
                         }
                         DispatchQueue.main.async {
                             guard let self, self.network === proc, !self.stopping, self.vm?.isRunning == true else { net.terminate(); return }
-                            self.watchNetwork(net, failures: failures)
-                            Bridge.post("network-ready", [])
+                            self.watchNetwork(net, bridgeInterface: bridgeInterface, failures: failures)
+                            if bridgeInterface == nil { Bridge.post("network-ready", []) }
                             // A transmit during startup may have hit libkrun's
                             // one-second reconnect backoff.
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                                if self?.network === net, net.isRunning { Bridge.post("network-wake", []) }
+                                if bridgeInterface == nil, self?.network === net, net.isRunning { Bridge.post("network-wake", []) }
                             }
                         }
                     }
@@ -1176,9 +1192,10 @@ final class App: NSObject, NSApplicationDelegate {
     func reboot() {
         NSLog("Underlay: the guest rebooted")
         windows.values.forEach { $0.view.setCursor(nil); $0.view.overlay.set(image: nil) }
-        if network?.isRunning == true { network?.terminate() }
+        let previousNetwork = network
+        if previousNetwork?.isRunning == true { previousNetwork?.terminate() }
         network = nil
-        boot()
+        boot(afterNetwork: bootedWith?.nativeBridgeInterface == nil ? nil : previousNetwork)
         if library?.model.setup?.phase == .firstBoot {
             library?.model.setup?.boot = .booting
             watchFirstBoot()

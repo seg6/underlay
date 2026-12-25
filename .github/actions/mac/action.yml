@@ -28,6 +28,7 @@ runs:
         path: |
           host/.build/release/Underlay
           host/.build/release/underlay-usb
+          host/.build/release/underlay-netd
         key: swift-${{ steps.tools.outputs.id }}-${{ hashFiles('host/Sources/**', 'host/Package.*', 'host/Info.plist', 'dist/dev-build.sh') }}
     - name: Compile the Swift app
       if: steps.swift.outputs.cache-hit != 'true'
@@ -39,6 +40,7 @@ runs:
         path: |
           host/.build/release/Underlay
           host/.build/release/underlay-usb
+          host/.build/release/underlay-netd
         key: ${{ steps.swift.outputs.cache-primary-key }}
 
     - name: Tools
@@ -89,5 +91,6 @@ runs:
       run: |
         test -x host/.build/release/Underlay
         test -x host/.build/release/underlay-usb
+        test -x host/.build/release/underlay-netd
         test -x target/release/underlay
         target/release/underlayd --version

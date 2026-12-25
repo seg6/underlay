@@ -1228,7 +1228,10 @@ private struct MachineSummary: View {
                         Divider()
                         item("internaldrive", "Disk", "\(running.map { Int($0.diskBytes >> 30) } ?? editor.diskGB) GB")
                         Divider()
-                        item("network", "Network", (running == nil ? editor.bridgeInterface : running?.bridgeInterface) ?? "Shared")
+                        item("network", "Network", (running == nil
+                             ? editor.nativeBridgeInterface ?? editor.bridgeInterface
+                             : running?.nativeBridgeInterface ?? running?.bridgeInterface)
+                             .map { LAN.label(for: $0, names: editor.interfaceNames) } ?? "Shared")
                         Divider()
                         item("lock", "Encryption", machine.encryptedVolume == nil ? "Off" : "On")
                     }

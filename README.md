@@ -78,7 +78,7 @@ on **Resources → Nested virtualization** and restart the machine.
 | Virtualization | Enable KVM under Resources for any distribution on supported Macs. |
 | Clipboard | One clipboard for text and images, synchronised when switching between Linux and macOS. |
 | Gamepads | Use up to four [Mac controllers](docs/peripherals.md) while Linux has focus. |
-| Networking | Forward Linux ports to `localhost` on the Mac or use an existing [socket_vmnet bridge](docs/architecture.md#port-forwarding). |
+| Networking | Forward Linux ports to `localhost` on the Mac or [bridge to the LAN](docs/architecture.md#port-forwarding) without sudo. |
 | Command line | `underlay CMD` runs a command in Linux from the Mac's terminal. `mac-open` in Linux opens a URL, a shared file or a Mac application. |
 | Desktop integration | Mac applications in the Linux launcher, Linux notifications on the Mac, the Mac's media player exposed over MPRIS, and Touch ID for `sudo`, polkit and the lock screen. |
 | Machines | Keep multiple installations and run one at a time. Choose GNOME, KDE Plasma or a console on any distribution. Arch Linux also offers Hyprland. |

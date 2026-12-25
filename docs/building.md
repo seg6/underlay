@@ -179,7 +179,7 @@ dist/dmg.sh  # target/Underlay.dmg
 The bundle contains:
 
 - the app
-- `underlayd`, `gvproxy` and the `underlay` command as helpers
+- `underlayd`, `gvproxy`, `underlay-netd` and the `underlay` command as helpers
 - the vendored libraries and every non-system library they load, with
   install names rewritten to `@rpath`
 - the Vulkan driver manifest
@@ -274,8 +274,12 @@ bundle checks. The bundle test injects failures in a temporary copy.
 bash tests/bundle.sh target/Underlay.app
 bash tests/audio.sh
 bash tests/mesa/run.sh
+swift test --package-path host --filter NetdTests
 cargo test --release -p underlayd --locked -- --ignored --test-threads=1
 ```
+
+The network helper tests exercise Ethernet stream framing without creating a
+vmnet interface or changing the Mac's network.
 
 With cached bases and a matching kernel and kit, use `tests/platform.py`
 with `--check-kit --bridge` to test virtual displays and an isolated

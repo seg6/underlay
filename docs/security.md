@@ -53,8 +53,8 @@ to a service that the guest chose to listen with. gvproxy listens on
 `127.0.0.1` only and never on the Mac's other addresses, so the service
 is not exposed to the network through that forward.
 
-**Bridged networking.** Selecting an existing socket_vmnet bridge puts
-Linux on that network. Services bound to its LAN address may be reachable
+**Bridged networking.** Selecting a bundled bridge or an existing socket_vmnet
+bridge puts Linux on that network. Services bound to its LAN address may be reachable
 from other machines. Underlay disables its localhost relays and waits for
 an agent that supports this restriction before passing Ethernet traffic.
 If the service stops, Underlay discards traffic during the outage and

@@ -30,6 +30,7 @@ enum Bundled {
 
     static var underlayd: URL { contents.appendingPathComponent("Helpers/underlayd") }
     static var gvproxy: URL { contents.appendingPathComponent("Helpers/gvproxy") }
+    static var bridgeHelper: URL { contents.appendingPathComponent("Helpers/underlay-netd") }
     // A copied USB command must not work after switching machines.
     private(set) static var usbSocket: URL?
     static weak var usbProcess: Process?
@@ -170,6 +171,39 @@ enum Bundled {
             if p.isRunning { p.terminate() }
             throw NSError(domain: "Underlay", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "gvproxy did not start"])
+        }
+        return (p, sock)
+    }
+
+    static func startBridge(_ interface: String) throws -> (Process, URL) {
+        guard LAN.hostInterfaces.contains(interface) else {
+            throw NSError(domain: "Underlay", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The interface \(interface) is unavailable for bridging."
+            ])
+        }
+        let sock = try networkPath()
+        let log = consoleLog.deletingLastPathComponent().appendingPathComponent("network.log")
+        try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let output = try FileHandle(forWritingTo: log)
+        defer { try? output.close() }
+        try output.truncate(atOffset: 0)
+        let p = Process()
+        p.executableURL = bridgeHelper
+        p.arguments = ["--socket", sock.path, "--interface", interface]
+        p.standardOutput = output
+        p.standardError = output
+        unlink(sock.path)
+        try p.run()
+        for _ in 0..<1750 where !FileManager.default.fileExists(atPath: sock.path) {
+            guard p.isRunning else { break }
+            usleep(20_000)
+        }
+        guard p.isRunning, FileManager.default.fileExists(atPath: sock.path) else {
+            if p.isRunning { p.terminate() }
+            throw NSError(domain: "Underlay", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The bridge helper did not start. See \(log.path)."
+            ])
         }
         return (p, sock)
     }

@@ -27,6 +27,8 @@ struct Machine: Codable, Equatable, Identifiable {
     var nested: Bool?
     var startNested: Bool { nested == true }
     var bridgeInterface: String?
+    /// A bundled, unprivileged bridge; older machines use bridgeInterface.
+    var nativeBridgeInterface: String?
     var diskGiB = 0
     var effectiveCPUs: Int { cpus > 0 ? cpus : max(2, ProcessInfo.processInfo.activeProcessorCount - 2) }
     var effectiveMemoryMiB: Int { memoryMiB > 0 ? memoryMiB : Int(ProcessInfo.processInfo.physicalMemory / 2 / (1 << 20)) }

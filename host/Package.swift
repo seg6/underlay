@@ -23,7 +23,12 @@ let package = Package(
             name: "underlay-usb", path: "Sources/UnderlayUSB",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .executableTarget(
+            name: "underlay-netd", path: "Sources/UnderlayNetd",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .testTarget(name: "USBTests", dependencies: ["underlay-usb"]),
+        .testTarget(name: "NetdTests", dependencies: ["underlay-netd"]),
         .testTarget(name: "UnderlayTests", dependencies: ["Underlay"]),
     ]
 )

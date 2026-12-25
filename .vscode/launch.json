@@ -1,0 +1,44 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:underlay}/host",
+      "name": "Debug underlay-usb (host)",
+      "target": "underlay-usb",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug underlay-usb (host)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:underlay}/host",
+      "name": "Release underlay-usb (host)",
+      "target": "underlay-usb",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release underlay-usb (host)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:underlay}/host",
+      "name": "Debug Underlay (host)",
+      "target": "Underlay",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug Underlay (host)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:underlay}/host",
+      "name": "Release Underlay (host)",
+      "target": "Underlay",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release Underlay (host)"
+    }
+  ]
+}

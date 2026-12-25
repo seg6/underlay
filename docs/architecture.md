@@ -373,14 +373,28 @@ opens relays. When gvproxy restarts, the VMM replays its last snapshot
 on a separate worker. The agent sends a datagram to the private gateway
 to register an otherwise idle guest.
 
+In Resources, select **Bridged via** a host interface to connect Linux
+directly to that LAN without sudo. Interfaces show their macOS names and
+BSD identifiers, such as **Wi-Fi (en0)**. Underlay's `underlay-netd` helper,
+inspired by [HanaLima](https://github.com/izawa/HanaLima), is signed with
+the virtualization entitlement. It uses macOS vmnet and a private, per-run
+socket; the LAN's DHCP server assigns the guest its address.
+Support depends on the macOS version and network adapter; upstream reports
+rootless bridged mode tested on macOS 27.0.1. Some Wi-Fi networks do not
+permit additional guest addresses. If the bridge cannot start, check
+`network.log` in the Underlay logs. If traffic is slow, check `underlayd.log`
+for bridge disconnections or guest queue saturation.
+
 When an administrator has configured a [socket_vmnet bridge](https://github.com/lima-vm/socket_vmnet)
 named `socket_vmnet.bridged.en0` or similar in `/var/run`, the Homebrew
-run directory or `/usr/local/var/run`, Resources offers that interface.
+run directory or `/usr/local/var/run`, Resources also offers that external bridge.
 Bridging bypasses gvproxy. Linux gets its own LAN address, services
 listening on that interface are reachable from the LAN and localhost
 forwarding is off. The VMM waits for agent protocol 10 before connecting
 the guest to the LAN. Update older guests on the shared network first.
-Restart the VM after restarting the external bridge.
+Network changes take effect after restarting the VM. macOS vmnet can interact
+with other virtualization software's networks; see the upstream
+[vmnet bridge conflict report](https://github.com/izawa/HanaLima/blob/main/docs/feedback/vmnet-bridge100-conflict.md).
 
 ### The `underlay` command
 

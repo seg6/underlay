@@ -116,5 +116,9 @@ Also verify the following on the release build.
   physical 4K60 display alongside a 120 Hz panel. Mirror, disconnect,
   reconnect and switch full screen. Measure each output and idle CPU.
   Test a lid cycle, mouse handoff, Bluetooth routing and [USB device
-  release](peripherals.md) with two identical devices. Check DHCP, DNS
-  and localhost isolation on the physical bridge.
+  release](peripherals.md) with two identical devices. On an isolated
+  Mac and test LAN, select **Bridged via** an interface in Resources,
+  restart Linux and verify its LAN DHCP address, DNS, access to the host
+  and router, and localhost isolation. Restart the guest and verify the
+  Mac retains its address. Also check the shared network and any configured
+  external socket_vmnet bridge.

@@ -23,6 +23,7 @@ mkdir -p "$c/MacOS" "$c/Helpers" "$c/Frameworks" "$c/Resources/vulkan"
 cp "$root/host/.build/release/underlay-usb" "$c/Helpers/"
 cp "$root/host/.build/release/Underlay" "$c/MacOS/Underlay"
 cp "$root/target/release/underlayd" "$root/target/release/underlay" "$prefix/bin/gvproxy" "$c/Helpers/"
+cp "$root/host/.build/release/underlay-netd" "$c/Helpers/"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 cat > "$c/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -228,6 +229,7 @@ for f in "$c"/Frameworks/*.dylib "$c/Helpers/gvproxy" "$c/Helpers/underlay" "$c/
     codesign "${sign[@]}" "$f"
 done
 codesign "${sign[@]}" --entitlements "$root/dist/underlayd.entitlements" "$c/Helpers/underlayd"
+codesign "${sign[@]}" --entitlements "$root/dist/underlay-netd.entitlements" "$c/Helpers/underlay-netd"
 codesign "${sign[@]}" "$app"
 if [ -n "$kernel" ]; then
     python3 "$root/dist/verify-bundle.py" "$app"
