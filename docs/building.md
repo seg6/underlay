@@ -7,6 +7,7 @@ combines them.
 ## Contents
 
 - [Prerequisites](#prerequisites)
+- [Iterating on the app](#iterating-on-the-app)
 - [Host components](#host-components)
 - [Running a development build](#running-a-development-build)
 - [Guest packages](#guest-packages)
@@ -30,6 +31,32 @@ On the Mac:
 
 For the guest kernel and packages, use an arm64 Linux machine with
 Docker and GnuPG. The build runs inside an Arch Linux ARM container.
+On an Apple silicon Mac, `make` can run the same container jobs using
+Docker's Linux VM.
+
+## Iterating on the app
+
+```sh
+make  # builds and verifies target/Underlay.app
+```
+
+The first run builds the native libraries and, if `target/guest/` does
+not already contain the guest artifacts, builds those in Docker. Docker
+must be running, and GnuPG must be available to verify the container
+image. The first guest build can take several hours.
+
+Run `make` again after each edit. Native builds reuse their own build
+outputs, and Docker guest builds are cached according to their source
+inputs in `target/guest-builds/`. The app bundle is rebuilt and signed
+each time. Guest artifacts supplied in `target/guest/`, or via
+`make GUEST_DIR=/path/to/guest`, are reused as supplied; rebuild them
+when their sources change. Use `make BUILD_MODE=release` for release
+compiler settings.
+
+Without guest artifacts, `make host-only` builds and verifies
+`target/Underlay-host.app`. It requires a kernel, disk, kit and network
+socket supplied as arguments, like the standalone development run below;
+it is not a self-contained app.
 
 ## Host components
 
@@ -298,6 +325,7 @@ swift test --package-path host
 bash guest/tests/firstboot.sh
 bash guest/tests/kit.sh
 bash guest/tests/mount-shares.sh
+bash tests/build-guest.sh
 ```
 
 With the local vendor builds and a standalone app, run the driver and
