@@ -209,8 +209,8 @@ struct GeneralTab: View {
                 Toggle("Use the Mac’s time zone", isOn: $model.followTimeZone)
                 Toggle("Match the Mac’s scroll direction", isOn: $model.followScrolling)
                 Toggle(isOn: $model.previews) {
-                    Text("Screen previews")
-                    Text("Keep a small picture of each Linux for the library. Off: none are taken or saved on the Mac.")
+                    Text("Show screen previews in the library")
+                    Text("Turning this off removes saved previews for all machines.")
                 }
             }
             if Bundled.isBundle {

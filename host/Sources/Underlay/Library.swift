@@ -13,7 +13,6 @@ import AppKit
 import SwiftUI
 import Combine
 
-/// The questions the app asks in an alert.
 // Invalidate old work even if previews are switched straight back on.
 final class PreviewSession {
     static var current = PreviewSession()
@@ -30,6 +29,7 @@ final class PreviewSession {
     }
 }
 
+/// The questions the app asks in an alert.
 enum Ask {
     static func text(_ title: String, _ text: String, field: String? = nil, button: String, destructive: Bool = false) -> String? {
         let alert = NSAlert()
