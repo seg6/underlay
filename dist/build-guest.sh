@@ -4,20 +4,27 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-valid_guest() {
-    local dir=$1
-    [ -s "$dir/Image" ] && [ -s "$dir/builder.img" ] &&
-        [ -s "$dir/unlock.img" ] && [ -d "$dir/pkgs" ]
-}
+fail() { echo "guest: $*" >&2; exit 1; }
 
-if [ -n "${1:-}" ]; then
-    valid_guest "$1" || { echo "Missing guest artifacts in $1; see docs/building.md." >&2; exit 1; }
-    (cd "$1" && pwd)
-    exit
-fi
+# Compare the complete inventory, not just the entries the manifest lists.
+# A missing or unlisted package must not reach the bundler.
+verified_guest() (
+    cd -- "$1" || fail "missing directory: $1"
+    export LC_ALL=C
+    for file in Image builder.img unlock.img SHA256SUMS; do
+        [[ -s $file && -f $file ]] || fail "missing $PWD/$file"
+    done
+    for name in linux-underlay underlay-agent underlay-camera underlay-guest; do
+        set -- pkgs/"$name"-[0-9]*.pkg.tar.*
+        [[ $# == 1 && -s $1 && -f $1 ]] || fail "expected one $name package in $PWD/pkgs"
+    done
+    shasum -a 256 Image builder.img unlock.img pkgs/*.pkg.tar.* | cmp -s - SHA256SUMS ||
+        fail "guest files do not match $PWD/SHA256SUMS"
+    pwd
+)
 
-if valid_guest target/guest; then
-    (cd target/guest && pwd)
+if [[ -n ${1:-} || -d target/guest ]]; then
+    verified_guest "${1:-target/guest}"
     exit
 fi
 
@@ -47,15 +54,14 @@ print(h.hexdigest())
 PY
 }
 
-kernel_hash=$(input_hash guest/kernel guest/build.sh)
+kernel_hash=$(input_hash guest/kernel guest/build.sh guest/image/archlinuxarm.asc)
 guest_hash=$(input_hash guest crates/underlay-agent crates/underlay-proto Cargo.toml Cargo.lock rustfmt.toml)
 cache=$root/target/guest-builds
 kernel_dir=$cache/kernel-$kernel_hash
 guest_dir=$cache/guest-$kernel_hash-$guest_hash
 
-if [ -f "$guest_dir/.complete" ] && valid_guest "$guest_dir"; then
-    (cd "$guest_dir" && shasum -a 256 -c SHA256SUMS >&2)
-    printf '%s\n' "$guest_dir"
+if [[ -f $guest_dir/.complete ]]; then
+    verified_guest "$guest_dir"
     exit
 fi
 
@@ -72,12 +78,22 @@ for tool in gpg gpgv; do
 done
 guest/build.sh container >&2
 
-mkdir -p "$kernel_dir"
-docker run --rm -v "$root:/src:ro" -v "$kernel_dir:/out" alarm /src/guest/build.sh kernel >&2
+# Share only compiler work between different input hashes. Never restore
+# finished packages or disk images from a partial match.
+build() {
+    local job=$1 dir=$2 objects=$3
+    mkdir -p "$dir/$objects" "$cache/$objects"
+    docker run --rm -e UNDERLAY_CACHE=1 -v "$root:/src:ro" -v "$dir:/out" \
+        -v "$cache/$objects:/out/$objects" alarm /src/guest/build.sh "$job" >&2
+}
+
+if [[ ! -f $kernel_dir/SHA256SUMS ]]; then
+    build kernel "$kernel_dir" ccache
+    (cd "$kernel_dir" && shasum -a 256 kernel/linux-underlay-*.pkg.tar.* > SHA256SUMS)
+fi
+(cd "$kernel_dir" && shasum -a 256 -c SHA256SUMS >&2)
 mkdir -p "$guest_dir/kernel"
 cp "$kernel_dir"/kernel/linux-underlay-*.pkg.tar.* "$guest_dir/kernel/"
-docker run --rm -v "$root:/src:ro" -v "$guest_dir:/out" alarm /src/guest/build.sh packages >&2
-(cd "$guest_dir" && shasum -a 256 -c SHA256SUMS >&2)
-valid_guest "$guest_dir" || { echo "Guest build did not produce all required artifacts." >&2; exit 1; }
+build packages "$guest_dir" agent-target
+verified_guest "$guest_dir"
 touch "$guest_dir/.complete"
-printf '%s\n' "$guest_dir"

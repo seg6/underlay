@@ -36,27 +36,40 @@ Docker's Linux VM.
 
 ## Iterating on the app
 
+Choose a [local signing identity](#a-development-app-with-a-stable-identity)
+once, then run `make` after each edit.
+
 ```sh
-make  # builds and verifies target/Underlay.app
+security find-identity -p codesigning
+export SIGN_IDENTITY="YOUR_CERTIFICATE_SHA1"
+make
+open target/underlay-dev.app
 ```
 
-The first run builds the native libraries and, if `target/guest/` does
-not already contain the guest artifacts, builds those in Docker. Docker
-must be running, and GnuPG must be available to verify the container
-image. The first guest build can take several hours.
+The development app uses its own preferences, disk keys and machine
+library. Keep the same signing identity and app path across rebuilds so
+macOS can remember permissions. Both `make` and `make host-only` require
+this identity in development mode.
 
-Run `make` again after each edit. Native builds reuse their own build
-outputs, and Docker guest builds are cached according to their source
-inputs in `target/guest-builds/`. The app bundle is rebuilt and signed
-each time. Guest artifacts supplied in `target/guest/`, or via
-`make GUEST_DIR=/path/to/guest`, are reused as supplied; rebuild them
-when their sources change. Use `make BUILD_MODE=release` for release
-compiler settings.
+On the first build, start Docker and install GnuPG (`brew install gnupg`)
+for the guest build. The initial kernel build can take several hours.
+Subsequent builds reuse matching packages in `target/guest-builds/`.
+When an input changes, ccache and Cargo can still reuse compiler work.
+Host builds use the same incremental build scripts described below.
 
-Without guest artifacts, `make host-only` builds and verifies
-`target/Underlay-host.app`. It requires a kernel, disk, kit and network
-socket supplied as arguments, like the standalone development run below;
-it is not a self-contained app.
+To skip Docker, put the [guest artifacts](#guest-packages) in
+`target/guest/` or run `make GUEST_DIR=/path/to/guest`. The directory must
+include all four packages, the kernel, both images and `SHA256SUMS`.
+The build checks these files every time. Update supplied artifacts
+yourself when their sources change.
+
+- `make host-only` verifies `target/underlay-dev-host.app` without building
+  a guest. Supply the kernel, disk, kit and network socket as in the
+  [standalone run](#running-a-development-build).
+- `make vendor` builds just the native dependencies.
+- `make BUILD_MODE=release` builds `target/Underlay.app` with release
+  compiler settings and the **production machine library**. It uses
+  `SIGN_IDENTITY` if set, otherwise it signs ad hoc.
 
 ## Host components
 
