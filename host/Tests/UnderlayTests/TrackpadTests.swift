@@ -2,6 +2,20 @@ import XCTest
 @testable import Underlay
 
 final class TrackpadTests: XCTestCase {
+    func testTrackpadSurfaceSelection() {
+        let strip = TrackpadSurface.Surface(builtIn: true, trackpad: false, size: (23212, 810))
+        let pad = TrackpadSurface.Surface(builtIn: true, trackpad: true, size: (12740, 7759))
+        let external = TrackpadSurface.Surface(builtIn: false, trackpad: true, size: (16000, 11400))
+        let unknown = TrackpadSurface.Surface(builtIn: false, trackpad: false, size: (10000, 6000))
+        XCTAssertEqual(TrackpadSurface.preferred([strip, pad])?.size.height, 7759)
+        XCTAssertEqual(TrackpadSurface.preferred([pad, strip])?.size.width, 12740)
+        XCTAssertEqual(TrackpadSurface.preferred([external, strip, pad])?.size.width, 12740)
+        XCTAssertEqual(TrackpadSurface.preferred([strip, external])?.size.width, 16000)
+        XCTAssertEqual(TrackpadSurface.preferred([unknown, strip])?.size.width, 23212)
+        XCTAssertEqual(TrackpadSurface.preferred([unknown])?.size.width, 10000)
+        XCTAssertNil(TrackpadSurface.preferred([]))
+    }
+
     func testReconnectLiftsContactsAndButtonUntilRawInputReturns() {
         var events: [Proto.Event] = []
         let trackpad = TrackpadInput(size: (12000, 8000)) { events += $0 }

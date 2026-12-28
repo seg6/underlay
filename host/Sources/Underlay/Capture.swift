@@ -6,6 +6,20 @@ import AppKit
 import IOKit
 
 enum TrackpadSurface {
+    struct Surface {
+        let builtIn: Bool
+        let trackpad: Bool
+        let size: (width: Int, height: Int)
+    }
+
+    // The Touch Bar is also a built-in AppleMultitouchDevice. Prefer a
+    // known trackpad, retaining the old fallback for drivers without a hint.
+    static func preferred(_ surfaces: [Surface]) -> Surface? {
+        let pads = surfaces.filter { $0.trackpad }
+        let candidates = pads.isEmpty ? surfaces : pads
+        return candidates.first(where: { $0.builtIn }) ?? candidates.first
+    }
+
     /// The built-in (else the first) trackpad's surface in hundredths of a
     /// millimetre, from its multitouch driver; nil on a Mac without one.
     static func size() -> (width: Int, height: Int)? {
@@ -13,7 +27,7 @@ enum TrackpadSurface {
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &it) == KERN_SUCCESS
         else { return nil }
         defer { IOObjectRelease(it) }
-        var found: [(builtIn: Bool, size: (Int, Int))] = []
+        var found: [Surface] = []
         while case let s = IOIteratorNext(it), s != 0 {
             defer { IOObjectRelease(s) }
             func int(_ key: String) -> Int? {
@@ -25,9 +39,13 @@ enum TrackpadSurface {
                     .takeRetainedValue() as? Bool ?? false
             }
             guard let w = int("Sensor Surface Width"), let h = int("Sensor Surface Height"), w > 0, h > 0 else { continue }
-            found.append((bool("MT Built-In"), (w, h)))
+            let acceleration = IORegistryEntryCreateCFProperty(
+                s, "HIDPointerAccelerationType" as CFString, kCFAllocatorDefault, 0
+            )?.takeRetainedValue() as? String
+            found.append(Surface(builtIn: bool("MT Built-In"),
+                                 trackpad: acceleration == "HIDTrackpadAcceleration", size: (w, h)))
         }
-        return (found.first { $0.builtIn } ?? found.first)?.size
+        return preferred(found)?.size
     }
 }
 
