@@ -11,8 +11,12 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
     /// it answers: no Dock, no menu bar, and with process switching off no
     /// Cmd-Tab and no Mission Control, whose keys and trackpad gestures
     /// are the guest's then. The app's own chords are the way out.
-    static let guestPresentation: NSApplication.PresentationOptions =
-        [.hideDock, .hideMenuBar, .disableProcessSwitching]
+    static func guestPresentation(captured: Bool) -> NSApplication.PresentationOptions {
+        // AppKit can make the guest key before switching to its Space.
+        var options: NSApplication.PresentationOptions = [.hideDock, .hideMenuBar]
+        if captured { options.insert(.disableProcessSwitching) }
+        return options
+    }
 
     func setupStatusItem() {
         guard statusItem == nil else { return }
@@ -471,7 +475,7 @@ extension App: NSMenuDelegate, NSMenuItemValidation {
         parked = false
         if library?.isVisible == true { library?.window.close() }
         installMainMenu(false)
-        NSApp.presentationOptions = options.windowed ? [] : App.guestPresentation
+        NSApp.presentationOptions = options.windowed ? [] : App.guestPresentation(captured: capture.on)
         if sleep.paused {
             sleep.resume()
             recordDesktop(.resume)

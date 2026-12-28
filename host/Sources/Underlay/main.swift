@@ -299,7 +299,7 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         if !options.windowed, !away {
             // Nothing of macOS shows while the guest is in front.
-            NSApp.presentationOptions = App.guestPresentation
+            NSApp.presentationOptions = App.guestPresentation(captured: capture.on)
         }
         if !options.background, !away { NSApp.activate() }
         syncScreens(initial: true)
@@ -720,7 +720,7 @@ final class App: NSObject, NSApplicationDelegate {
         releasePointer()
         if library?.isVisible == true { library?.window.close() }
         options.windowed.toggle()
-        NSApp.presentationOptions = options.windowed ? [] : App.guestPresentation
+        NSApp.presentationOptions = options.windowed ? [] : App.guestPresentation(captured: capture.on)
         let machine = options.bundled ? Machines.current : nil
         var changes: [Proto.DisplayState] = []
         for (slot, window) in windows {
@@ -1019,6 +1019,7 @@ final class App: NSObject, NSApplicationDelegate {
         let park = globalPoint(Screens.cursorParkingPoint(in: screen.frame))
         capture.begin(park: park == globalPoint(pointer) ? nil : park, sampledAt: sampledAt)
         guard capture.on else { return }
+        NSApp.presentationOptions = App.guestPresentation(captured: true)
         placeGuestPointer(at: pointer)
         recordDesktop(.capture)
         let target = coveringWindow(at: pointer)
@@ -1082,6 +1083,7 @@ final class App: NSObject, NSApplicationDelegate {
             return globalPoint(w.convertPoint(toScreen: w.view.convert(sample.point, to: nil)))
         }
         capture.end(at: point)
+        NSApp.presentationOptions.remove(.disableProcessSwitching)
         recordDesktop(.release)
         windows.values.forEach { $0.view.overlay.show(false); $0.view.refreshCursor() }
     }
@@ -1388,7 +1390,7 @@ final class App: NSObject, NSApplicationDelegate {
         if options.bundled { alert.addButton(withTitle: "Show Logs") }
         switch Ask.run(alert) {
         case .alertFirstButtonReturn:
-            if !options.windowed, guestVisible { NSApp.presentationOptions = App.guestPresentation }
+            if !options.windowed, guestVisible { NSApp.presentationOptions = App.guestPresentation(captured: capture.on) }
             reboot()
         case .alertThirdButtonReturn:
             NSWorkspace.shared.activateFileViewerSelecting([Bundled.underlaydLog, Bundled.consoleLog])
