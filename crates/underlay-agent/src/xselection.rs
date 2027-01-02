@@ -37,7 +37,7 @@ struct Atoms {
     targets: Atom,
     incr: Atom,
     png: Atom,
-    /// Where a selection's data is asked to be put, on this helper's window.
+    /// Where a selection's data is asked to be put, on the requestor window.
     here: Atom,
     /// The text types, as [`TEXT_TYPES`].
     text: Vec<Atom>,
@@ -45,10 +45,34 @@ struct Atoms {
 
 /// What is being read of someone else's selection.
 enum Reading {
-    Nothing,
     Targets,
     Data(&'static str),
     Pieces(&'static str, Vec<u8>),
+}
+
+/// Each copy gets its own requestor. Even two conversions of the same
+/// target can then be told apart, including failures (property NONE).
+struct Incoming {
+    window: Window,
+    target: Atom,
+    reading: Reading,
+}
+
+impl Incoming {
+    fn expects(&self, e: &SelectionNotifyEvent, atoms: &Atoms) -> bool {
+        e.requestor == self.window
+            && e.selection == atoms.clipboard
+            && e.target == self.target
+            && (e.property == atoms.here || e.property == x11rb::NONE)
+            && !matches!(self.reading, Reading::Pieces(..))
+    }
+}
+
+impl Atoms {
+    fn accepts(&self, mime: &str, kind: Atom, format: u8) -> bool {
+        // A TEXT conversion can return a concrete text type such as STRING.
+        format == 8 && if mime == PNG { kind == self.png } else { self.text.contains(&kind) }
+    }
 }
 
 /// A copy going to a client in pieces: what is left of it.
@@ -62,7 +86,7 @@ struct Clipboard {
     conn: RustConnection,
     window: Window,
     atoms: Atoms,
-    reading: Reading,
+    incoming: Option<Incoming>,
     /// What this helper's own selection holds, served on request.
     served: Option<(String, Arc<Vec<u8>>)>,
     sending: HashMap<(Window, Atom), Sending>,
@@ -91,15 +115,12 @@ fn environment() {
     }
 }
 
-pub fn main_loop() -> Result<()> {
-    environment();
-    let (conn, screen) = RustConnection::connect(None).context("connecting to Xwayland")?;
-    let root = conn.setup().roots[screen].root;
+fn input_window(conn: &RustConnection, parent: Window) -> Result<Window> {
     let window = conn.generate_id()?;
     conn.create_window(
         0,
         window,
-        root,
+        parent,
         0,
         0,
         1,
@@ -109,6 +130,14 @@ pub fn main_loop() -> Result<()> {
         0,
         &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
     )?;
+    Ok(window)
+}
+
+pub fn main_loop() -> Result<()> {
+    environment();
+    let (conn, screen) = RustConnection::connect(None).context("connecting to Xwayland")?;
+    let root = conn.setup().roots[screen].root;
+    let window = input_window(&conn, root)?;
     let atom = |name: &str| -> Result<Atom> { Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom) };
     let atoms = Atoms {
         clipboard: atom("CLIPBOARD")?,
@@ -123,10 +152,9 @@ pub fn main_loop() -> Result<()> {
     conn.flush()?;
     eprintln!("clipboard: through Xwayland, as the compositor has no data-control protocol");
 
-    let mut c =
-        Clipboard { conn, window, atoms, reading: Reading::Nothing, served: None, sending: HashMap::new(), serial: 0 };
+    let mut c = Clipboard { conn, window, atoms, incoming: None, served: None, sending: HashMap::new(), serial: 0 };
     // What is there already.
-    c.ask(c.atoms.targets, Reading::Targets)?;
+    c.start_read()?;
     let mut input = Vec::new();
     let mut assembler = Assembler::default();
     let stdin = std::io::stdin();
@@ -161,6 +189,7 @@ pub fn main_loop() -> Result<()> {
                         if let Msg::Clip(clip) = m
                             && let Some((mime, data)) = assembler.feed(clip)
                         {
+                            c.cancel_read()?;
                             c.served = Some((mime, Arc::new(data)));
                             c.conn.set_selection_owner(c.window, c.atoms.clipboard, x11rb::CURRENT_TIME)?;
                         }
@@ -174,61 +203,89 @@ pub fn main_loop() -> Result<()> {
 }
 
 impl Clipboard {
-    fn ask(&mut self, target: Atom, then: Reading) -> Result<()> {
-        self.conn.convert_selection(self.window, self.atoms.clipboard, target, self.atoms.here, x11rb::CURRENT_TIME)?;
-        self.reading = then;
+    fn cancel_read(&mut self) -> Result<()> {
+        if let Some(read) = self.incoming.take() {
+            self.conn.destroy_window(read.window)?;
+        }
+        Ok(())
+    }
+
+    // A new requestor isolates late property writes as well as late notifications.
+    // Never wait for a previous owner to finish or even respond.
+    fn start_read(&mut self) -> Result<()> {
+        let window = input_window(&self.conn, self.window)?;
+        let target = self.atoms.targets;
+        self.conn.convert_selection(window, self.atoms.clipboard, target, self.atoms.here, x11rb::CURRENT_TIME)?;
+        self.incoming = Some(Incoming { window, target, reading: Reading::Targets });
+        Ok(())
+    }
+
+    fn receive(&mut self) -> Result<()> {
+        let Some(mut read) = self.incoming.take() else { return Ok(()) };
+        let a = &self.atoms;
+        let got = self.conn.get_property(true, read.window, a.here, AtomEnum::ANY, 0, u32::MAX)?.reply()?;
+        match read.reading {
+            Reading::Targets if got.type_ == u32::from(AtomEnum::ATOM) && got.format == 32 => {
+                let offered: Vec<Atom> = got.value32().map(Iterator::collect).unwrap_or_default();
+                let choice = if offered.contains(&a.png) {
+                    Some((a.png, PNG))
+                } else {
+                    a.text.iter().find(|t| offered.contains(t)).map(|&t| (t, TEXT))
+                };
+                if let Some((target, mime)) = choice {
+                    self.conn.convert_selection(read.window, a.clipboard, target, a.here, x11rb::CURRENT_TIME)?;
+                    self.incoming = Some(Incoming { target, reading: Reading::Data(mime), ..read });
+                    return Ok(());
+                }
+            }
+            Reading::Data(mime) if got.type_ == a.incr && got.format == 32 => {
+                read.reading = Reading::Pieces(mime, Vec::new());
+                self.incoming = Some(read);
+                return Ok(());
+            }
+            Reading::Data(mime) if a.accepts(mime, got.type_, got.format) && got.value.len() <= MAX_CLIP => {
+                self.copied(mime, &got.value)?;
+            }
+            Reading::Pieces(mime, mut data) if a.accepts(mime, got.type_, got.format) => {
+                if got.value.is_empty() {
+                    self.copied(mime, &data)?;
+                } else if data.len() + got.value.len() <= MAX_CLIP {
+                    data.extend_from_slice(&got.value);
+                    read.reading = Reading::Pieces(mime, data);
+                    self.incoming = Some(read);
+                    return Ok(());
+                } else {
+                    eprintln!("clipboard: the copy is over {MAX_CLIP} bytes");
+                }
+            }
+            _ => {}
+        }
+        self.conn.destroy_window(read.window)?;
         Ok(())
     }
 
     fn event(&mut self, event: Event) -> Result<()> {
         match event {
-            // Someone copied. Not this helper: that is the Mac's copy.
             Event::XfixesSelectionNotify(e) if e.selection == self.atoms.clipboard => {
+                self.cancel_read()?;
                 if e.owner != self.window && e.owner != x11rb::NONE {
-                    self.ask(self.atoms.targets, Reading::Targets)?;
+                    self.start_read()?;
                 }
             }
-            Event::SelectionNotify(e) if e.requestor == self.window => {
+            Event::SelectionNotify(e) if self.incoming.as_ref().is_some_and(|r| r.expects(&e, &self.atoms)) => {
                 if e.property == x11rb::NONE {
-                    self.reading = Reading::Nothing;
-                    return Ok(());
-                }
-                let got = self.conn.get_property(true, self.window, self.atoms.here, AtomEnum::ANY, 0, u32::MAX)?.reply()?;
-                match std::mem::replace(&mut self.reading, Reading::Nothing) {
-                    Reading::Targets => {
-                        let offered: Vec<Atom> = got.value32().map(Iterator::collect).unwrap_or_default();
-                        if offered.contains(&self.atoms.png) {
-                            self.ask(self.atoms.png, Reading::Data(PNG))?;
-                        } else if let Some(t) = self.atoms.text.iter().find(|t| offered.contains(t)) {
-                            self.ask(*t, Reading::Data(TEXT))?;
-                        }
-                    }
-                    Reading::Data(mime) if got.type_ == self.atoms.incr => {
-                        // It comes in pieces, one for each time the
-                        // property is taken (it just was).
-                        self.reading = Reading::Pieces(mime, Vec::new());
-                    }
-                    Reading::Data(mime) => self.copied(mime, &got.value)?,
-                    other => self.reading = other,
+                    self.cancel_read()?;
+                } else {
+                    self.receive()?;
                 }
             }
-            Event::PropertyNotify(e) if e.window == self.window => {
-                // Only a copy that comes in pieces is read here; any other
-                // answer is read when the owner says it is whole.
-                if e.atom != self.atoms.here || e.state != Property::NEW_VALUE || !matches!(self.reading, Reading::Pieces(..)) {
-                    return Ok(());
-                }
-                let Reading::Pieces(mime, mut data) = std::mem::replace(&mut self.reading, Reading::Nothing) else {
-                    return Ok(());
-                };
-                let got = self.conn.get_property(true, self.window, self.atoms.here, AtomEnum::ANY, 0, u32::MAX)?.reply()?;
-                if got.value.is_empty() {
-                    self.copied(mime, &data)?;
-                } else if data.len() + got.value.len() <= MAX_CLIP {
-                    data.extend_from_slice(&got.value);
-                    self.reading = Reading::Pieces(mime, data);
-                } else {
-                    eprintln!("clipboard: the copy is over {MAX_CLIP} bytes");
+            Event::PropertyNotify(e) if e.state == Property::NEW_VALUE && e.atom == self.atoms.here => {
+                // Only INCR uses property changes rather than SelectionNotify for the data.
+                if let Some(r) = &self.incoming
+                    && r.window == e.window
+                    && matches!(r.reading, Reading::Pieces(..))
+                {
+                    self.receive()?;
                 }
             }
             // A client took a piece: the next, and an empty one to end.
@@ -295,5 +352,66 @@ impl Clipboard {
         };
         self.conn.send_event(false, e.requestor, EventMask::NO_EVENT, notify)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn atoms() -> Atoms {
+        Atoms { clipboard: 100, targets: 101, incr: 102, png: 103, here: 104, text: vec![105, 106] }
+    }
+
+    #[test]
+    fn overlapping_conversions() {
+        let a = atoms();
+        let mut read = Incoming { window: 2, target: a.targets, reading: Reading::Targets };
+        let mut reply = SelectionNotifyEvent {
+            response_type: SELECTION_NOTIFY_EVENT,
+            sequence: 0,
+            time: 0,
+            requestor: 1,
+            selection: a.clipboard,
+            target: a.targets,
+            property: a.here,
+        };
+        // The previous owner can still answer or refuse the same conversion.
+        assert!(!read.expects(&reply, &a));
+        reply.property = x11rb::NONE;
+        assert!(!read.expects(&reply, &a));
+        reply.requestor = read.window;
+        assert!(read.expects(&reply, &a));
+        reply.property = a.here;
+        assert!(read.expects(&reply, &a));
+
+        // A delayed TARGETS must never be consumed as the requested text.
+        read.target = a.text[0];
+        read.reading = Reading::Data(TEXT);
+        assert!(!read.expects(&reply, &a));
+        reply.target = read.target;
+        assert!(read.expects(&reply, &a));
+        reply.property = a.incr;
+        assert!(!read.expects(&reply, &a));
+        reply.property = a.here;
+        reply.selection = 1;
+        assert!(!read.expects(&reply, &a));
+        reply.selection = a.clipboard;
+        read.reading = Reading::Pieces(TEXT, Vec::new());
+        assert!(!read.expects(&reply, &a));
+    }
+
+    #[test]
+    fn only_byte_data_of_the_requested_kind() {
+        let a = atoms();
+        for mime in [TEXT, PNG] {
+            assert!(!a.accepts(mime, u32::from(AtomEnum::ATOM), 32));
+            assert!(!a.accepts(mime, u32::from(AtomEnum::ATOM), 8));
+            assert!(!a.accepts(mime, a.text[0], 32));
+        }
+        assert!(a.accepts(TEXT, a.text[1], 8));
+        assert!(a.accepts(PNG, a.png, 8));
+        assert!(!a.accepts(TEXT, a.png, 8));
+        assert!(!a.accepts(PNG, a.text[0], 8));
     }
 }
