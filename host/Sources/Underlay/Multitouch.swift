@@ -4,6 +4,7 @@
 // resting palm or thumb from a finger. Loaded at run time: without it, or
 // on a Mac where it changed, the app keeps using AppKit's touches.
 import Foundation
+import IOKit
 
 /// One contact on the trackpad: position as a fraction of the surface
 /// (origin bottom left, as NSTouch), the ellipse's axes in millimetres.
@@ -76,6 +77,16 @@ final class Multitouch {
 
     deinit { disconnect() }
 
+    /// The Touch Bar is built in too. If the driver doesn't tell us
+    /// which is the trackpad, take a lone built-in device, else let
+    /// AppKit supply the touches.
+    static func reader<Device>(_ devices: [Device], builtIn: (Device) -> Bool,
+                               trackpad: (Device) -> Bool) -> Device? {
+        let candidates = devices.filter(builtIn)
+        if let pad = candidates.first(where: trackpad) { return pad }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     /// Starts reading the built-in trackpad, or nil when there is none or
     /// the framework is not as expected.
     init?(onFrame: @escaping ([Contact]) -> Void) {
@@ -89,13 +100,18 @@ final class Multitouch {
         else { return nil }
         typealias CreateList = @convention(c) () -> Unmanaged<CFArray>?
         typealias IsBuiltIn = @convention(c) (UnsafeMutableRawPointer) -> Bool
+        typealias Service = @convention(c) (UnsafeMutableRawPointer) -> io_service_t
         typealias Register = @convention(c) (UnsafeMutableRawPointer, Callback) -> Void
         typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Int32
         typealias Stop = @convention(c) (UnsafeMutableRawPointer) -> Void
         guard let list = unsafeBitCast(createList, to: CreateList.self)()?.takeRetainedValue() as? [AnyObject]
         else { return nil }
         let devices = list.map { Unmanaged.passUnretained($0).toOpaque() }
-        guard let device = devices.first(where: { unsafeBitCast(isBuiltIn, to: IsBuiltIn.self)($0) }) else { return nil }
+        let service = dlsym(h, "MTDeviceGetService").map { unsafeBitCast($0, to: Service.self) }
+        guard let device = Self.reader(devices, builtIn: unsafeBitCast(isBuiltIn, to: IsBuiltIn.self), trackpad: {
+            guard let entry = service?($0), entry != 0 else { return false }
+            return TrackpadSurface.isTrackpad(entry)
+        }) else { return nil }
         // Drain any in-flight frame before releasing the device. Never hold
         // the lock while waiting for the framework to stop its thread.
         disconnect = {

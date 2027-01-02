@@ -20,6 +20,13 @@ enum TrackpadSurface {
         return candidates.first(where: { $0.builtIn }) ?? candidates.first
     }
 
+    static func isTrackpad(_ service: io_service_t) -> Bool {
+        let acceleration = IORegistryEntryCreateCFProperty(
+            service, "HIDPointerAccelerationType" as CFString, kCFAllocatorDefault, 0
+        )?.takeRetainedValue() as? String
+        return acceleration == "HIDTrackpadAcceleration"
+    }
+
     /// The built-in (else the first) trackpad's surface in hundredths of a
     /// millimetre, from its multitouch driver; nil on a Mac without one.
     static func size() -> (width: Int, height: Int)? {
@@ -39,11 +46,7 @@ enum TrackpadSurface {
                     .takeRetainedValue() as? Bool ?? false
             }
             guard let w = int("Sensor Surface Width"), let h = int("Sensor Surface Height"), w > 0, h > 0 else { continue }
-            let acceleration = IORegistryEntryCreateCFProperty(
-                s, "HIDPointerAccelerationType" as CFString, kCFAllocatorDefault, 0
-            )?.takeRetainedValue() as? String
-            found.append(Surface(builtIn: bool("MT Built-In"),
-                                 trackpad: acceleration == "HIDTrackpadAcceleration", size: (w, h)))
+            found.append(Surface(builtIn: bool("MT Built-In"), trackpad: isTrackpad(s), size: (w, h)))
         }
         return preferred(found)?.size
     }
@@ -248,11 +251,16 @@ final class TrackpadInput {
         // Hundredths of a millimetre, the touchpad's units.
         let largest = Swift.max(size.width, size.height)
         func units(_ mm: Double) -> Int32 { Int32((mm * 100).rounded()).clamped(0, largest) }
+        // Leave a lifted finger's slot free until the next report.
+        // Otherwise libinput can take a thumb lifting and a finger
+        // landing in its slot for a stroke from one to the other.
+        var liftedSlots = IndexSet()
         let ids = Set(contacts.map(\.id))
         for (i, s) in slots.enumerated() {
             guard let s, !ids.contains(s.id) else { continue }
             abs(Evdev.absMtSlot, Int32(i))
             abs(Evdev.absMtTrackingID, -1)
+            liftedSlots.insert(i)
             slots[i] = nil
             if log, let p = peaks.removeValue(forKey: s.id) {
                 NSLog("Underlay: contact lifted: major %.1f minor %.1f mm, moved %.1f mm, began at %d,%d",
@@ -279,7 +287,7 @@ final class TrackpadInput {
                 if s.major != major { abs(Evdev.absMtTouchMajor, major) }
                 if s.minor != minor { abs(Evdev.absMtTouchMinor, minor) }
                 slots[i] = (c.id, x, y, major, minor)
-            } else if let i = slots.firstIndex(where: { $0 == nil }) {
+            } else if let i = slots.indices.first(where: { slots[$0] == nil && !liftedSlots.contains($0) }) {
                 abs(Evdev.absMtSlot, Int32(i))
                 abs(Evdev.absMtTrackingID, nextID)
                 nextID = (nextID + 1) & 0xffff

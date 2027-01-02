@@ -16,6 +16,42 @@ final class TrackpadTests: XCTestCase {
         XCTAssertNil(TrackpadSurface.preferred([]))
     }
 
+    func testRawReaderSelection() {
+        func pick(_ names: [String]) -> String? {
+            Multitouch.reader(names, builtIn: { $0 != "external" },
+                              trackpad: { $0 == "pad" || $0 == "external" })
+        }
+        XCTAssertEqual(pick(["strip", "pad"]), "pad")
+        XCTAssertEqual(pick(["external", "pad", "strip"]), "pad")
+        XCTAssertEqual(pick(["external", "unknown"]), "unknown")
+        XCTAssertEqual(pick(["unknown"]), "unknown")
+        XCTAssertNil(pick(["unknown", "strip"]))
+        XCTAssertNil(pick(["external"]))
+        XCTAssertNil(pick([]))
+    }
+
+    func testThumbAndFingerNeverShareSlotWithinReport() {
+        var events: [Proto.Event] = []
+        let pad = TrackpadInput(size: (12740, 7759)) { events += $0 }
+        pad.enable(true)
+        let thumb = Contact(id: 1, x: 0.16, y: 0.13, major: 9, minor: 9)
+        let finger = Contact(id: 2, x: 0.39, y: 0.59, major: 9, minor: 9)
+        pad.updateAppKit([thumb])
+        pad.pressure(stage: 1)
+        for contact in [finger, thumb, finger] {
+            events.removeAll()
+            pad.updateAppKit([contact])
+            let slots = events.filter { $0.code == Evdev.absMtSlot }.map(\.value)
+            let ids = events.filter { $0.code == Evdev.absMtTrackingID }.map(\.value)
+            XCTAssertEqual(slots.count, 2)
+            XCTAssertEqual(Set(slots).count, 2)
+            XCTAssertEqual(ids.first, -1)
+            XCTAssertTrue(ids.last.map { $0 >= 0 } == true)
+            XCTAssertTrue(pad.buttonDown)
+            XCTAssertFalse(events.contains { $0.code == Evdev.btnTouch })
+        }
+    }
+
     func testReconnectLiftsContactsAndButtonUntilRawInputReturns() {
         var events: [Proto.Event] = []
         let trackpad = TrackpadInput(size: (12000, 8000)) { events += $0 }
